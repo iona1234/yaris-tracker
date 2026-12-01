@@ -95,5 +95,10 @@
   }
   function applyPack(j) { if (!j || !j.points) return false; Object.keys(PK).forEach(k => { if (!(k in j)) delete PK[k]; }); Object.assign(PK, j); window.YPACK = PK; try { localStorage.setItem('yaris-pack', JSON.stringify({ built: j.built, at: Date.now() })); } catch (e) { } return true; }
   try { const saved = JSON.parse(localStorage.getItem('yaris-pack') || 'null'); if (saved && saved.built && saved.built > (PK.built || '')) { /* метаданные; полный пакет слишком большой для LS — берём с сайта при updatePack */ } } catch (e) { }
-  window.YCON = { url, rawUrl, commons, SITE, MIR, page, fix, keep, photos, stagePhotos, download, stats, clear, remotePack, applyPack, get base() { return base(960); }, setBase(v) { if (v) localStorage.setItem(BKEY, v.trim()); else localStorage.removeItem(BKEY); cachedSet = null; }, DEF, CN, pack: PK };
+  function keepHi(im) {
+    if (!im || !im.dataset || !im.dataset.f || !navigator.onLine) return;
+    keep(rawUrl(im.dataset.f, Math.max(+im.dataset.w || 960, 1600), +im.dataset.ow || 0));
+  }
+  if (typeof document !== 'undefined') document.addEventListener('load', ev => { const im = ev.target; if (im && im.tagName === 'IMG' && im.dataset && im.dataset.f) keepHi(im); }, true);
+  window.YCON = { url, rawUrl, commons, SITE, MIR, page, fix, keep, keepHi, photos, stagePhotos, download, stats, clear, remotePack, applyPack, get base() { return base(960); }, setBase(v) { if (v) localStorage.setItem(BKEY, v.trim()); else localStorage.removeItem(BKEY); cachedSet = null; }, DEF, CN, pack: PK };
 })();

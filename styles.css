@@ -824,3 +824,51 @@ body > .map-info.sheet{position:fixed;left:8px;right:8px;bottom:calc(var(--nav-h
 .map-info.panel .mi-x{position:absolute;top:8px;right:8px;margin:0;z-index:4}
 .map-info.panel .mi-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:24px}
 .map-info .pp-what,.map-info .pp-tip{overflow:visible;display:block;-webkit-line-clamp:unset}
+
+/* v5: пароль, модальная карточка, адаптив без наложений */
+body.gated{overflow:hidden}
+body.gated .topbar,body.gated .shell,body.gated #sheet,body.gated #actbar{visibility:hidden;pointer-events:none}
+.gate{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(160deg,#0b1426,#123,#0b1426);color:#fff}
+.gate[hidden]{display:none!important}
+.gate-p{width:min(420px,100%);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:22px;padding:24px 22px 22px;backdrop-filter:blur(16px)}
+.gate-p h1{margin:12px 0 8px;font-size:28px}
+.gate-p .fld{color:#fff}
+.gate-p input{color:#0b1426}
+.gate-p .btn{width:100%;margin-top:10px}
+.map-info.modal{position:fixed;left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%)!important;width:min(520px,calc(100vw - 24px));max-height:min(88vh,860px);z-index:120;border-radius:22px}
+body > .map-info.modal{position:fixed}
+.cap-next{margin-left:8px;min-width:40px}
+/* кнопки не наезжают при зуме 80–150% и узкой ширине.
+   CSS zoom сжимает clientWidth, но не media query — поэтому container queries. */
+.topbar{container-type:inline-size;container-name:top}
+.topbar .tb-in{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;min-width:0;height:var(--tb-h);overflow:hidden}
+.tb-r{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0;justify-content:flex-end;flex:0 0 auto;margin-left:auto}
+.tb-r .icon-b,.tb-r .sync-pill{flex:0 0 auto}
+.actbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.actbar .act-main,.actbar .act-b{flex:0 1 auto;min-width:0}
+.nav{display:flex;flex-wrap:nowrap;gap:2px;min-width:0;flex:1 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.nav::-webkit-scrollbar{display:none}
+@container top (max-width:1180px){
+  .nav-b span{display:none}
+  .clock{display:none!important}
+  .sync-pill-t{display:none}
+}
+@container top (max-width:760px){
+  .brand-t small{display:none}
+  .actbar .act-b span{display:none}
+}
+@container top (max-width:520px){
+  .brand-t{display:none}
+  .icon-b{width:36px;height:36px}
+  .actbar{padding-inline:8px}
+}
+@media (max-width:899px){
+  .sync-pill-t{display:none}
+  .clock{display:none}
+  .actbar .act-b span{display:none}
+  .act-main span{display:inline}
+}
+@media (max-width:520px){
+  .brand-t small{display:none}
+  .actbar{padding-inline:8px}
+}

@@ -19,8 +19,14 @@
   const live = (a) => a.filter(x => !x.deleted);
 
   // ---------- состояние ----------
-  let sync = Object.assign({ provider: 'textdb', trip: '', url: '', key: '', code: '', device: 'Мой телефон', auto: true, last: 0, error: '', track: false, bytes: 0 }, safeJSON(localStorage.getItem(SKEY)) || {});
-  if (sync.url && sync.key && sync.code && !sync.trip && !safeJSON(localStorage.getItem(SKEY) || '{}').provider) sync.provider = 'supabase'; // старые настройки v3
+  let sync = Object.assign({ provider: 'github', repo: (window.YCLOUD && YCLOUD.DEF_REPO) || 'iona1234/yaris-tracker-data', file: 'trip.json', device: 'Мой телефон', auto: true, last: 0, error: '', track: false, bytes: 0, sha: '' }, safeJSON(localStorage.getItem(SKEY)) || {});
+  sync.provider = 'github';
+  const DEF_PASS = '128500', PKEY = 'yaris-pass-hash', PATKEY = 'yaris-gh-pat';
+  const tripPass = () => sessionStorage.getItem('yaris-pass') || '';
+  const patGet = () => localStorage.getItem(PATKEY) || '';
+  const patSet = (v) => { v = (v || '').trim(); if (v) localStorage.setItem(PATKEY, v); else localStorage.removeItem(PATKEY); };
+  async function passHash(p) { return (YCLOUD && YCLOUD.sha256hex) ? YCLOUD.sha256hex(p) : p; }
+  async function passMatches(p) { const h = localStorage.getItem(PKEY); if (!h) return p === DEF_PASS; return (await passHash(p)) === h; }
   let cache = safeJSON(localStorage.getItem(CKEY)) || {};
   function safeJSON(s) { try { return JSON.parse(s); } catch (e) { return null; } }
   const seedMeta = (o) => Object.assign({ createdAt: 0, updatedAt: 0, by: 'seed' }, o);
@@ -130,7 +136,12 @@
     const out = PDB.points.concat(PK.points.map(p => Object.assign({ pk: 1 }, p))).map(p => { ids.add(p.id); const o = over.get(p.id); return o ? Object.assign({}, p, { visited: o.visited, deleted: o.deleted, builtin: true }) : Object.assign({ builtin: true }, p); });
     state.pois.forEach(p => { if (ids.has(p.id)) return; const q = Object.assign({}, p); q.layer = q.layer || KIND2LAYER[q.kind] || 'user'; out.push(q); });
     poiCache = out.filter(p => !p.deleted && isFinite(p.lat) && isFinite(p.lng)); poiSig = sig;
-    poiCache.forEach(p => { if (p.km == null) { try { const r = onRoad(p.lat, p.lng); p.km = Math.round(r.km); p.off = r.off; } catch (e) { p.km = 0; } } });
+    const media = (window.YMEDIA && window.YMEDIA.items) || {};
+    poiCache.forEach(p => {
+      if (p.km == null) { try { const r = onRoad(p.lat, p.lng); p.km = Math.round(r.km); p.off = r.off; } catch (e) { p.km = 0; } }
+      const m = media[p.id];
+      if (m) { if ((!p.ph || !p.ph.length) && m.ph) p.ph = m.ph; if (!p.what && m.what) p.what = m.what; if (m.src) p.phSrc = m.src; }
+    });
     return poiCache;
   }
   const poiById = (id) => allPois().find(p => p.id === id);
@@ -148,7 +159,13 @@
   const layerOn = (k) => !cache.layers || cache.layers[k] !== false;
   const srcLinks = (p) => (p.src || []).map(i => (p.pk ? PK.sources : PDB.sources)[i]).filter(Boolean).map(x => { const u = p.osm && /openstreetmap\.org\/$/.test(x.u) ? `https://www.openstreetmap.org/${{ n: 'node', w: 'way', r: 'relation' }[p.osm[0]]}/${p.osm.slice(1)}` : x.u; return `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(x.n)}</a>`; }).join(', ');
   const phOf = (p) => (YCON ? YCON.photos(p) : []);
-  const imgTag = (x, w, alt, cls) => `<img ${cls ? `class="${cls}" ` : ''}loading="lazy" decoding="async" data-f="${esc(x[0])}" data-w="${w}"${x[4] ? ` data-ow="${x[4]}"` : ''} src="${esc(YCON.url(x[0], w, x[4]))}" alt="${esc(alt || '')}" onerror="if(!this.dataset.fb&&window.YCON){this.dataset.fb=1;this.src=YCON.commons(this.dataset.f,+this.dataset.w,+this.dataset.ow||0)}else this.parentNode.classList.add('na')">`;
+  const imgTag = (x, w, alt, cls) => {
+    if (!YCON || !x || !x[0]) return '';
+    const src = YCON.url(x[0], w, x[4]), u960 = YCON.url(x[0], 960, x[4]), u1600 = YCON.url(x[0], 1600, x[4]), u2048 = YCON.url(x[0], 2048, x[4]);
+    const srcset = w >= 1280 ? `${YCON.url(x[0], 1280, x[4])} 1280w, ${u1600} 1600w, ${u2048} 2048w` : `${src} ${w}w, ${u960} 960w, ${u1600} 1600w`;
+    const sizes = w >= 1280 ? '100vw' : '(max-width:699px) 92vw, 440px';
+    return `<img ${cls ? `class="${cls}" ` : ''}loading="lazy" decoding="async" data-f="${esc(x[0])}" data-w="${w >= 1280 ? 1600 : Math.max(w, 960)}"${x[4] ? ` data-ow="${x[4]}"` : ''} src="${esc(src)}" srcset="${esc(srcset)}" sizes="${sizes}" alt="${esc(alt || '')}" onerror="if(!this.dataset.fb&&window.YCON){this.dataset.fb=1;this.src=YCON.commons(this.dataset.f,+this.dataset.w,+this.dataset.ow||0)}else this.parentNode.classList.add('na')">`;
+  };
   function galHTML(p, n, big) { const ph = phOf(p); if (!ph.length || !YCON) return '';
     return `<div class="gal ${big ? 'big' : ''}">${ph.slice(0, n || 3).map((x, i) => `<button type="button" class="gal-i" data-act="lightbox" data-id="${p.id}" data-i="${i}" aria-label="Фото ${i + 1}">${imgTag(x, big && !i ? 960 : 330, p.name)}${x[3] ? `<em>${esc(x[3])}</em>` : ''}</button>`).join('')}</div>`; }
   function poiHTML(p, full) { const L = LAYERS[p.layer] || LAYERS.user, ph = phOf(p);
@@ -163,7 +180,7 @@
   const mapLinks = (lat, lng, name) => {
     if (!isFinite(lat) || !isFinite(lng)) return '';
     const q = encodeURIComponent(name || (lat + ',' + lng));
-    return `<a class="btn sm ghost" target="_blank" rel="noopener" href="https://yandex.ru/maps/?pt=${lng},${lat}&z=16&l=map">Яндекс ↗</a><a class="btn sm ghost" target="_blank" rel="noopener" href="https://2gis.ru/geo/${lng},${lat}?query=${q}">2ГИС ↗</a>`;
+    return `<a class="btn sm ghost" target="_blank" rel="noopener" href="https://yandex.ru/maps/?text=${q}&ll=${lng},${lat}&z=17">Яндекс ↗</a><a class="btn sm ghost" target="_blank" rel="noopener" href="https://2gis.ru/search/${q}?m=${lng},${lat}/17">2ГИС ↗</a>`;
   };
   const ago = (t) => { if (!t) return 'ещё не было'; const m = Math.round((now() - t) / 6e4); if (m < 1) return 'только что'; if (m < 60) return m + ' мин назад'; const h = Math.round(m / 60); if (h < 24) return h + ' ч назад'; return new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
   function nearPois(p, n) { return allPois().filter(x => x.id !== p.id && isFinite(x.lat)).map(x => ({ x, d: hav(p.lat, p.lng, x.lat, x.lng) })).filter(o => o.d < 45).sort((a, b) => a.d - b.d).slice(0, n || 5); }
@@ -237,8 +254,8 @@
     return '';
   }
   // ---------- фото-панорамы ----------
-  const STAGE_SC = { vlad: ['sc-vlad', 'sc-vlad-n'], khab: ['sc-khab'], biro: ['sc-biro'], blag: ['sc-blag'], chita: ['sc-chita'], uude: ['sc-uude'], baikal: ['sc-baikal', 'sc-baikal-w'], irk: ['sc-irk'], kras: ['sc-kras'], kem: ['sc-kem'], nsk: ['sc-nsk'], brn: ['sc-brn'] };
-  const THEME_SC = { sea: 'vlad', amur: 'khab', taiga: 'biro', steppe: 'chita', baikal: 'baikal', mountains: 'kras', city: 'nsk', altai: 'brn' };
+  const STAGE_SC = { vlad: ['sc-vlad', 'sc-vlad-n'], khab: ['sc-khab'], biro: ['sc-biro'], blag: ['sc-blag'], chita: ['sc-chita'], uude: ['sc-uude'], baikal: ['sc-baikal', 'sc-baikal-w'], irk: ['sc-irk'], kras: ['sc-kras'], kem: ['sc-kem'], brn: ['sc-brn'] };
+  const THEME_SC = { sea: 'vlad', amur: 'khab', taiga: 'biro', steppe: 'chita', baikal: 'baikal', mountains: 'kras', city: 'kem', altai: 'brn' };
   function placeStage() {
     if (ui.poi) { const p = poiById(ui.poi); if (p) return poiStage(p); }
     if (ui.stage) return ui.stage;
@@ -249,7 +266,7 @@
   function sceneList(stId) { if (scCache[stId]) return scCache[stId]; const st = state.stages.find(s => s.id === stId); const base = STAGE_SC[stId] || STAGE_SC[THEME_SC[(st && st.theme) || 'sea']] || STAGE_SC.vlad;
     const extra = YCON ? PK.points.filter(p => p.id[0] === 'c' && (p.layer === 'view' || p.layer === 'sight') && stageOfKm(p.km || 0) === stId && p.ph && p.ph.length).sort((a, b) => (b.layer === 'view') - (a.layer === 'view')).slice(0, 10).map(p => 'pk:' + p.id + ':0') : [];
     return (scCache[stId] = base.concat(extra)); }
-  function sceneInfo(sc) { if (sc && sc.startsWith('pk:')) { const [, id, i] = sc.split(':'); const p = PK.points.find(x => x.id === id); const x = p && p.ph[+i]; if (!x) return {}; return { src: YCON.url(x[0], 1280, x[4]), label: p.name, author: x[1], lic: x[2], f: x[0], poi: id }; }
+  function sceneInfo(sc) { if (sc && sc.startsWith('pk:')) { const [, id, i] = sc.split(':'); const p = PK.points.find(x => x.id === id); const x = p && p.ph[+i]; if (!x) return {}; return { src: YCON.url(x[0], 1920, x[4]), label: p.name, author: x[1], lic: x[2], f: x[0], poi: id }; }
     const P = PH.scenes[sc] || {}, cr = credit(sc); return { src: P.src, label: P.label, author: cr.author, lic: cr.lic }; }
   function sceneKey(stId, dark) {
     const list = sceneList(stId); ui.alt = ui.alt || {};
@@ -278,7 +295,7 @@
       if (P.src && !first) { const im = new Image(); im.onload = show; im.onerror = () => { if (sc.startsWith('pk:')) { lastScene = ''; ui.alt[stId] = 0; applyTheme(); } else show(); }; im.src = P.src; } else show();
       if (P.f && YCON) YCON.keep(YCON.rawUrl(P.f, 1280));
       const n = sceneList(stId).length;
-      $('#photo-cap').innerHTML = P.src ? `<button class="cap" data-act="scene-next" data-id="${stId}" title="${n > 1 ? 'Следующий пейзаж этого участка' : 'Фото места'}"><span class="cap-l">${esc(P.label)}</span><small>фото: ${esc(P.author || '')} · ${esc(P.lic || '')}${n > 1 ? ` · ${(sceneList(stId).indexOf(sc) + 1)}/${n}` : ''}</small>${n > 1 ? '<b>⟳</b>' : ''}</button>` : '';
+      $('#photo-cap').innerHTML = P.src ? `<button class="cap" data-act="${P.poi ? 'sel-poi' : 'scene-next'}" data-id="${P.poi || stId}" title="${P.poi ? 'Открыть карточку места' : 'Фото места'}"><span class="cap-l">${esc(P.label)}</span><small>фото: ${esc(P.author || '')} · ${esc(P.lic || '')}${n > 1 ? ` · ${(sceneList(stId).indexOf(sc) + 1)}/${n}` : ''}</small></button>${n > 1 ? `<button class="cap cap-next" data-act="scene-next" data-id="${stId}" aria-label="Следующий пейзаж">⟳</button>` : ''}` : '';
       if (!first) carDrive();
     }
     const pl = placeLabel(); $('#place-name').textContent = pl ? (pl.replace('📍 ', '').toLowerCase().startsWith(T.name.toLowerCase().slice(0, 5)) || !state.settings.placeTheme ? pl : T.name + ' · ' + pl) : (state.settings.placeTheme ? T.name : '');
@@ -452,7 +469,7 @@
     const T = D.THEMES[st.theme] || D.THEMES.sea;
     return `<section class="card now-card" style="grid-area:now;--tc:${T.accent}"><div class="card-h"><div><small class="muted">${byGps ? '📍 Сейчас проезжаем (по GPS)' : ui.stage || ui.poi ? '👆 Выбранный участок' : '🧭 Следующий участок'}</small><h3>${esc(st.name)}</h3></div><div class="h-btns"><button class="btn sm ghost" data-act="checkin" title="Отметиться здесь — запись в дневник и трек">📍 Я здесь</button><button class="btn sm go" data-act="goto-map" data-id="${id}">🗺️ Карта</button></div></div>
       <div class="now-chips">${R0.tz ? `<span>🕒 ${esc(R0.tz)}</span>` : ''}${R0.road ? `<span>🛣️ ${esc(R0.road)}</span>` : ''}<span>📏 км ${C.fmt(Math.round(km))}</span>${photos.length ? `<span>📷 ${photos.length} мест с фото</span>` : ''}</div>
-      ${photos.length ? `<div class="now-strip">${photos.slice(0, 12).map(p => `<button class="ns-i" data-act="lightbox" data-id="${p.id}" data-i="0">${imgTag(p.ph[0], 330, p.name)}<span>${esc(p.name)}</span></button>`).join('')}</div>` : ''}
+      ${photos.length ? `<div class="now-strip">${photos.slice(0, 12).map(p => `<button class="ns-i" data-act="sel-poi" data-id="${p.id}" title="${esc(p.name)}">${imgTag(p.ph[0], 960, p.name)}<span>${esc(p.name)}</span></button>`).join('')}</div>` : ''}
       ${R0.facts ? `<ul class="now-facts">${R0.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
       ${st.food ? `<p class="muted small">🍽️ ${esc(st.food)}</p>` : ''}
       ${ahead.length ? `<div class="now-ahead"><small class="muted">Впереди по трассе</small>${ahead.map(p => `<button class="na-i" data-act="sel-poi" data-id="${p.id}"><span>${(LAYERS[p.layer] || LAYERS.user).icon}</span><b>${esc(p.name)}</b><em>${p.km - km > 1 ? '+' + C.fmt(Math.round(p.km - km)) + ' км' : 'рядом'}</em></button>`).join('')}</div>` : ''}
@@ -583,9 +600,10 @@
     const el = rail.querySelector('.rr-pts li.sel') || rail.querySelector('.rr-st.sel') || rail.querySelector('.rr-st.on');
     if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
-  function showPoiOnMap(p) {
+  function showPoiOnMap(p, toMap) {
     if (!p) return; ui.poi = p.id; ui.stage = poiStage(p); mapSelKey = selKey();
-    if (ui.tab !== 'route') { go('route'); setTimeout(() => showPoiOnMap(p), 80); return; }
+    if (ui.tab !== 'route' && !toMap) { openMapInfo(p); YS.soft(); return; }
+    if (ui.tab !== 'route') { go('route'); setTimeout(() => showPoiOnMap(p, true), 120); return; }
     if (map) { const b = map.getBounds && map.getBounds(); const vis = b && b.contains && b.contains([p.lat, p.lng]);
       if (!vis && map.getZoom() < 10) map.setView([p.lat, p.lng], 11, { animate: true });
       else if (!vis) map.panTo([p.lat, p.lng], { animate: true });
@@ -709,12 +727,18 @@
   // ---------- карточка точки поверх карты (тап по маркеру) ----------
   let infoId = null;
   const infoBox = () => $('#map-info');
-  function openMapInfo(p) { let box = infoBox(); if (!box && mapWrap) { box = document.createElement('div'); box.id = 'map-info'; box.className = 'map-info'; mapWrap.appendChild(box); } if (!box) return; infoId = p.id;
-    const wide = window.innerWidth >= 700 || !!(mapWrap && mapWrap.classList.contains('fs'));
-    box.classList.toggle('panel', wide); box.classList.toggle('sheet', !wide); box.classList.remove('drag', 'exp');
+  function openMapInfo(p) {
+    let box = document.getElementById('map-info');
+    if (!box) { box = document.createElement('div'); box.id = 'map-info'; box.className = 'map-info'; box.hidden = true; document.body.appendChild(box); }
+    document.querySelectorAll('#map-info').forEach(el => { if (el !== box) el.remove(); });
+    infoId = p.id;
+    const onMap = ui.tab === 'route' && mapWrap && !!(document.getElementById('map-wrap'));
+    const wide = !onMap || window.innerWidth >= 700 || !!(mapWrap && mapWrap.classList.contains('fs'));
+    box.classList.toggle('panel', wide); box.classList.toggle('sheet', !wide); box.classList.toggle('modal', !onMap);
+    box.classList.remove('drag', 'exp');
     box.style.maxHeight = ''; box.style.height = '';
     box.innerHTML = `<div class="mi-grab" aria-hidden="true"></div><button class="mi-x" data-act="map-info-x" aria-label="Закрыть">✕</button>${mapInfoHTML(p)}`;
-    const host = (!wide && !(mapWrap && mapWrap.classList.contains('fs'))) ? document.body : (mapWrap || document.body);
+    const host = (!onMap || (!wide && !(mapWrap && mapWrap.classList.contains('fs')))) ? document.body : (mapWrap || document.body);
     if (box.parentNode !== host) host.appendChild(box);
     box.hidden = false; box.scrollTop = 0; requestAnimationFrame(() => box.classList.add('on'));
     if (YCON) YCON.fix(box); YS.soft();
@@ -836,25 +860,30 @@
       <p class="muted small">Курсы можно менять вручную. Курс фиксируется в каждой записи в момент ввода.</p>
       <p class="muted small" id="rates-st">Курс ЦБ: ${cache.ratesAt ? 'обновлён ' + ago(cache.ratesAt) : 'ещё не обновляли с сайта ЦБ (можно ввести вручную)'}.</p>
       <div class="btns"><button class="btn go" data-act="rates-cbr">💱 Обновить курс ЦБ</button><button class="btn sm ghost" data-act="recalc">Пересчитать записи по курсу</button></div></div></section>
-      <section class="card" id="sync"><div class="card-h"><h3>☁️ Облако, трек и доступ для близких</h3><span class="pill ${syncClass()}">${syncLabel()}</span></div>
-      <div class="seg-ctl wide"><button class="${sync.provider === 'textdb' ? 'on' : ''}" data-prov="textdb">Без регистрации</button><button class="${sync.provider === 'supabase' ? 'on' : ''}" data-prov="supabase">Свой Supabase</button></div>
-      ${sync.provider === 'textdb' ? (tripP() ? `<div class="trip-box ${viewMode() ? 'view' : ''}"><div><small class="muted">${viewMode() ? 'Вы смотрите чужую поездку (только чтение)' : 'Поездка подключена · полный доступ'}</small><code>${esc(sync.trip.slice(0, 14))}…${esc(sync.trip.slice(-6))}</code><small class="muted">${sync.bytes ? 'в облаке ≈' + Math.round(sync.bytes / 1024) + ' КБ (зашифровано)' : ''}</small></div>
-          <div class="btns">${viewMode() ? '' : `<button class="btn go" data-act="share-view">👀 Поделиться для просмотра</button><button class="btn sm ghost" data-act="share-full">🔑 Код для второго телефона</button>`}<button class="btn sm ghost" data-act="sync-now">⟳ Сейчас</button><button class="btn sm ghost danger" data-act="trip-leave">Отключить</button></div></div>`
-        : `<p class="muted small">Данные шифруются на телефоне (AES-256-GCM) и хранятся на бесплатном сервере <b>textdb.dev</b> без регистрации. Ключ — только в коде поездки, сервер видит лишь шифр. Девушке отправьте <b>код для просмотра</b>: она увидит историю, траты, трек и где вы сейчас.</p>
-          <div class="btns"><button class="btn go" data-act="trip-create">✨ Создать поездку в облаке</button></div>
-          <label class="fld">Уже есть код? <div class="inrow"><input id="trip-in" placeholder="YT1.… или YV1.…" autocomplete="off"><button class="btn sm" data-act="trip-join">Подключиться</button></div></label>`)
-      : `<p class="muted small">Свой бесплатный проект Supabase (нужна регистрация на supabase.com): надёжнее и под вашим контролем. Введите одинаковый <b>код поездки</b> на обоих телефонах.</p>
-      <div class="grid two tight"><label class="fld">Supabase URL<input data-sync="url" placeholder="https://xxxx.supabase.co" value="${esc(sync.url)}"></label>
-      <label class="fld">Anon key<input data-sync="key" placeholder="eyJhbGciOi…" value="${esc(sync.key)}"></label>
-      <label class="fld">Код поездки<div class="inrow"><input data-sync="code" placeholder="секретный код" value="${esc(sync.code)}"><button class="btn sm ghost" data-act="gen-code">🎲</button></div></label></div>
-      <div class="btns"><button class="btn" data-act="sync-now">⟳ Синхронизировать сейчас</button><button class="btn ghost" data-act="share-code">Поделиться кодом</button></div>
-      <details><summary>Как подключить Supabase (5 минут)</summary><ol class="small"><li>Зарегистрируйтесь на <a href="https://supabase.com" target="_blank" rel="noopener">supabase.com</a> → New project (бесплатный план).</li><li>SQL Editor → вставьте и выполните:</li></ol><pre class="sql">${esc(SQL)}</pre><button class="btn sm ghost" data-act="copy-sql">Копировать SQL</button><ol start="3" class="small"><li>Project Settings → API: скопируйте <b>Project URL</b> и <b>anon public key</b> сюда.</li><li>Нажмите 🎲, затем «Поделиться кодом» — отправьте подруге URL, ключ и код. Она вводит те же три значения.</li></ol><p class="muted small">Кто знает код, тот видит поездку — делайте его длинным и не публикуйте.</p></details>`}
+            <section class="card" id="gate-set"><div class="card-h"><h3>🔐 Пароль входа</h3></div>
+      <p class="muted small">По умолчанию пароль <b>128500</b>. Он проверяется в приложении, это не настоящая серверная защита: знающий человек может обойти экран. Надёжная защита записей — шифрование AES-GCM этим паролем перед отправкой на GitHub.</p>
+      <label class="fld">Новый пароль<input type="password" id="pass-new" autocomplete="new-password" placeholder="оставьте пустым, чтобы не менять"></label>
+      <label class="fld">Ещё раз<input type="password" id="pass-new2" autocomplete="new-password"></label>
+      <div class="btns"><button type="button" class="btn" data-act="pass-change">Сменить пароль</button></div></section>
+      <section class="card" id="sync"><div class="card-h"><h3>☁️ Данные на GitHub</h3><span class="pill ${syncClass()}">${syncLabel()}</span></div>
+      <p class="muted small">Общий файл поездки лежит в репозитории <b>${esc(sync.repo || (YCLOUD && YCLOUD.DEF_REPO) || '')}</b> (файл ${esc(sync.file || 'trip.json')}). Он зашифрован паролем входа. Девушке достаточно этого сайта и пароля — читать можно без ключа GitHub. Для записи на каждом телефоне один раз вставляется ключ доступа (PAT), он хранится только здесь и в репозиторий не попадает. Экспорт JSON по-прежнему в разделе «Файлы».</p>
+      <details open class="pat-help"><summary>Как получить ключ доступа GitHub</summary>
+        <ol class="small">
+          <li>Войдите в GitHub (аккаунт, у которого есть право писать в репозиторий данных).</li>
+          <li>Откройте <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">Settings → Developer settings → Fine-grained tokens</a> → <b>Generate new token</b>.</li>
+          <li>Срок — по желанию. В «Repository access» выберите только <b>${esc((sync.repo || '').split('/')[1] || 'yaris-tracker-data')}</b>.</li>
+          <li>Permissions → Repository → <b>Contents: Read and write</b>. Остальное оставьте No access.</li>
+          <li>Скопируйте токен (начинается с <code>github_pat_</code>) и вставьте ниже. Больше он не показывается.</li>
+        </ol>
+      </details>
+      <label class="fld">Репозиторий<input data-sync="repo" value="${esc(sync.repo || '')}" placeholder="iona1234/yaris-tracker-data"></label>
+      <label class="fld">Ключ доступа GitHub (только на этом устройстве)<input id="gh-pat" type="password" autocomplete="off" placeholder="${patGet() ? 'ключ сохранён, введите новый чтобы заменить' : 'github_pat_… или ghp_…'}"></label>
+      <div class="btns"><button type="button" class="btn sm ghost" data-act="pat-save">Сохранить ключ на этом устройстве</button>${patGet() ? '<button type="button" class="btn sm ghost danger" data-act="pat-clear">Удалить ключ с устройства</button>' : ''}</div>
       <div class="grid two tight"><label class="fld">Имя устройства (видно в дневнике)<input data-sync="device" value="${esc(sync.device)}"></label>
       <div><label class="sw-row"><input type="checkbox" data-sync-auto ${sync.auto ? 'checked' : ''}> <span>Синхронизировать автоматически</span></label>
-      <label class="sw-row"><input type="checkbox" data-sync-track ${sync.track ? 'checked' : ''} ${viewMode() ? 'disabled' : ''}> <span>Записывать трек (точка каждый ≈1 км), пока приложение открыто</span></label></div></div>
-      <div class="btns sync-acts"><button class="btn go" data-act="sync-now">☁️ Синхронизировать сейчас</button>${tripP() && tripP().mode === 'write' ? '<button class="btn" data-act="sync-now">⬆ Отправить на сервер</button>' : ''}<button class="btn sm ghost" data-act="update-pack">📦 Обновить данные маршрута</button><button class="btn sm ghost" data-act="rates-cbr">💱 Курс ЦБ</button></div>
-      <p class="muted small">${syncOn() ? 'Последняя синхронизация: ' + ago(sync.last) + '.' : 'Облако не подключено — данные только на этом устройстве.'} Курс ЦБ: ${cache.ratesAt ? ago(cache.ratesAt) : 'не обновляли'}. Справочник: ${cache.packAt ? ago(cache.packAt) : 'встроенный'}.</p>
-      <p class="muted small">Трек пишется только при открытом приложении (браузер не даёт GPS в фоне). Кнопка «📍 Я здесь» — ручная отметка с заметкой. Точек сейчас: ${live(state.track).length}. ${sync.provider === 'textdb' ? 'Важно: кто знает код (даже «для просмотра»), технически может и перезаписать данные — делитесь только с близкими. Хранилище бесплатное и без гарантий — делайте экспорт JSON.' : ''}</p></section>
+      <label class="sw-row"><input type="checkbox" data-sync-track ${sync.track ? 'checked' : ''}> <span>Записывать трек (точка каждый ≈1 км), пока приложение открыто</span></label></div></div>
+      <div class="btns sync-acts"><button class="btn go" data-act="sync-now">${patGet() ? '⬆ Отправить на GitHub / синхронизировать' : '⬇ Загрузить с GitHub'}</button></div>
+      <p class="muted small">${sync.last ? 'Последняя синхронизация: ' + ago(sync.last) + '.' : 'Ещё не синхронизировали.'} ${patGet() ? 'Запись разрешена.' : 'Ключа нет — можно только читать общедоступный файл.'} Трек пишется, только пока открыто приложение. Точек: ${live(state.track).length}.</p></section>
       <section class="grid two"><div class="card" id="content"><h3>🖼️ Фото и офлайн</h3>
       <p class="muted small">Приложение лёгкое: фото мест (${PK.points.filter(p => p.ph && p.ph.length).length} точек, ${PK.points.reduce((a, p) => a + (p.ph || []).length, 0)} фото + ${Object.keys(PK.extra || {}).length} точек из видео) подгружаются из интернета при открытии и запоминаются. Перед глухими участками скачайте их заранее.</p>
       <div class="btns"><button class="btn" data-act="dl-all">⬇ Скачать все фото маршрута</button><button class="btn sm ghost" data-act="dl-stage" data-id="${placeStage()}">⬇ Только текущий участок</button><button class="btn sm ghost" data-act="cache-clear">🗑 Очистить кэш фото</button></div>
@@ -1022,37 +1051,55 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       (fd) => { if (!fd.name.trim()) return false; upsert('categories', Object.assign(c, { name: fd.name.trim(), icon: fd.icon || '•', group: fd.group, plan: num(fd.plan) })); commit(); },
       { del: isNew || ['fuel', 'to', 'wash'].includes(c.id) ? null : () => { if (live(state.expenses).some(e => e.cat === c.id)) return toast('Сначала перенесите расходы этой статьи'); softDelete('categories', c.id, 'Статья'); } }); }
 
-  // ---------- синхронизация: textdb.dev (без регистрации, E2E) или Supabase ----------
+  // ---------- синхронизация: GitHub + пароль (AES-GCM / PBKDF2) ----------
   let syncTimer = null, syncing = false;
-  const tripP = () => (YCLOUD && sync.trip ? YCLOUD.parse(sync.trip) : null);
-  const viewMode = () => sync.provider === 'textdb' && tripP() && tripP().mode === 'view';
-  const syncOn = () => sync.provider === 'textdb' ? !!tripP() : !!(sync.url && sync.key && sync.code);
+  const tripP = () => null;
+  const viewMode = () => false;
+  const syncOn = () => true; // публичный файл можно читать всегда, когда есть сеть и пароль сессии
   function syncClass() { return !syncOn() ? 'off' : syncing ? 'busy' : sync.error ? 'err' : !navigator.onLine ? 'offline' : 'ok'; }
   function syncLabel() { if (!syncOn()) return 'Только на устройстве'; if (syncing) return 'Синхронизация…'; if (sync.error) return 'Ошибка: ' + sync.error; if (!navigator.onLine) return 'Офлайн — синхронизируем позже'; const t = sync.last ? new Date(sync.last).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : ''; return (viewMode() ? 'Просмотр · обновлено ' : 'Синхронизировано ') + t; }
   function saveSync() { localStorage.setItem(SKEY, JSON.stringify(sync)); }
-  function scheduleSync(ms) { if (!syncOn() || !sync.auto || viewMode()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(false), ms || 2500); }
+  function scheduleSync(ms) { if (!sync.auto || !tripPass()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(false), ms || 2500); }
   function viewBanner() { if (!viewMode()) return ''; const T = trackPts(), last = T[T.length - 1];
     return `<div class="view-banner"><span>👀 <b>Режим просмотра поездки.</b> ${last ? 'Последняя точка: ' + new Date(last.t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '.' : ''} Данные обновляются сами каждую минуту.</span><span class="btns"><button class="btn sm go" data-act="trk-last">🚙 Где сейчас</button><button class="btn sm ghost" data-act="sync-now">⟳</button><button class="btn sm ghost" data-act="trip-leave">Выйти</button></span></div>`; }
   async function syncNow(manual) {
-    if (!syncOn()) { if (manual) toast(sync.provider === 'textdb' ? 'Создайте поездку или введите код' : 'Заполните URL, ключ и код поездки'); return; }
+    const pass = tripPass();
+    if (!pass) { if (manual) toast('Сначала войдите по паролю'); return; }
     if (!navigator.onLine) { if (manual) toast('Нет интернета — данные сохранены на устройстве'); renderHero(); return; }
+    if (!YCLOUD || !YCLOUD.ok()) { if (manual) toast('Нужен браузер с WebCrypto (https или файл)'); return; }
     if (syncing) return; syncing = true; renderHero();
     const before = JSON.stringify(state);
-    try {
-      if (sync.provider === 'textdb') {
-        const remote = await YCLOUD.get(sync.trip);
-        if (viewMode()) { if (remote && remote.state) state = normalize(remote.state); sync.remoteTs = remote ? remote.ts : 0; }
-        else { if (remote && remote.state) state = merge(state, remote.state); sync.bytes = await YCLOUD.put(sync.trip, { v: 1, ts: now(), by: sync.device, state }); }
-      } else {
-        const base = sync.url.replace(/\/+$/, '') + '/rest/v1/yaris_sync'; const h = { apikey: sync.key, Authorization: 'Bearer ' + sync.key, 'Content-Type': 'application/json' };
-        const r = await fetch(base + '?select=data&id=eq.' + encodeURIComponent(sync.code), { headers: h }); if (!r.ok) throw new Error('HTTP ' + r.status);
-        const rows = await r.json(); if (rows[0] && rows[0].data) state = merge(state, rows[0].data);
-        const p = await fetch(base, { method: 'POST', headers: Object.assign({ Prefer: 'resolution=merge-duplicates,return=minimal' }, h), body: JSON.stringify({ id: sync.code, data: state, updated_at: new Date().toISOString() }) });
-        if (!p.ok) throw new Error('HTTP ' + p.status);
+    const repo = sync.repo || YCLOUD.DEF_REPO, file = sync.file || YCLOUD.DEF_FILE, pat = patGet();
+    const run = async (shaHint) => {
+      const rem = await YCLOUD.getFile(repo, file, pat);
+      let remoteState = null;
+      if (rem.text) {
+        try { const opened = await YCLOUD.open(rem.text, pass); remoteState = opened && opened.state; }
+        catch (e) { throw new Error('не удалось расшифровать файл — проверьте пароль'); }
       }
+      if (remoteState) state = merge(state, remoteState);
+      if (!pat) { sync.sha = rem.sha; sync.bytes = rem.bytes || 0; return 'read'; }
+      const payload = await YCLOUD.seal({ v: 2, ts: now(), by: sync.device, state }, pass);
+      try {
+        const wr = await YCLOUD.putFile(repo, file, payload, shaHint || rem.sha, pat, 'Yaris: синхронизация поездки');
+        sync.sha = wr.sha; sync.bytes = wr.bytes;
+      } catch (e) {
+        if (e.conflict) {
+          const again = await YCLOUD.getFile(repo, file, pat);
+          if (again.text) { try { const opened = await YCLOUD.open(again.text, pass); if (opened && opened.state) state = merge(state, opened.state); } catch (er) { } }
+          const payload2 = await YCLOUD.seal({ v: 2, ts: now(), by: sync.device, state }, pass);
+          const wr = await YCLOUD.putFile(repo, file, payload2, again.sha, pat, 'Yaris: синхронизация после слияния');
+          sync.sha = wr.sha; sync.bytes = wr.bytes;
+        } else throw e;
+      }
+      return 'write';
+    };
+    try {
+      const mode = await run(sync.sha);
       sync.last = now(); sync.error = ''; persist(true); syncing = false; saveSync();
-      if (JSON.stringify(state) !== before || manual) { poiCache = null; render(); } else renderHero(); if (manual) { toast(viewMode() ? 'Обновлено ✓' : 'Синхронизировано ✓'); YS.ok(); }
-    } catch (e) { syncing = false; sync.error = String(e.message || e).slice(0, 70); saveSync(); renderHero(); if (manual) { toast('Ошибка синхронизации: ' + sync.error); YS.err(); } if (ui.tab === 'settings') render(); }
+      if (JSON.stringify(state) !== before || manual) { poiCache = null; render(); } else renderHero();
+      if (manual) { toast(mode === 'read' ? 'Загружено с GitHub ✓' : 'Синхронизировано с GitHub ✓'); YS.ok(); }
+    } catch (e) { syncing = false; sync.error = String(e.message || e).slice(0, 90); saveSync(); renderHero(); if (manual) { toast('Ошибка синхронизации: ' + sync.error); YS.err(); } if (ui.tab === 'settings') render(); }
   }
   window.addEventListener('online', () => { renderHero(); scheduleSync(); });
   window.addEventListener('offline', renderHero);
@@ -1188,11 +1235,38 @@ create policy "yaris update" on yaris_sync for update using (true);`;
     if (undo) $('button', t).onclick = () => { undo(); t.classList.remove('show'); }; toastT = setTimeout(() => t.classList.remove('show'), undo ? 5000 : 2600); }
 
   // ---------- события ----------
+
+  async function changePass() {
+    const a = ($('#pass-new') || {}).value || '', b = ($('#pass-new2') || {}).value || '';
+    if (!a) return toast('Введите новый пароль');
+    if (a !== b) return toast('Пароли не совпадают');
+    if (a.length < 4) return toast('Слишком короткий пароль');
+    const old = tripPass();
+    localStorage.setItem(PKEY, await passHash(a));
+    sessionStorage.setItem('yaris-pass', a); sessionStorage.setItem('yaris-unlocked', '1');
+    if (patGet() && old && YCLOUD) {
+      try { await syncNow(false); toast('Пароль сменён, файл на GitHub перешифрован'); }
+      catch (e) { toast('Пароль на устройстве сменён, облако не перешифровалось: ' + e.message); return; }
+    } else toast('Пароль сменён на этом устройстве');
+  }
+  function bindGate() {
+    const g = $('#gate'); if (!g) return;
+    const go = async () => {
+      const v = (($('#gate-pass') || {}).value || '').trim();
+      if (!(await passMatches(v))) { toast('Неверный пароль'); return; }
+      sessionStorage.setItem('yaris-unlocked', '1'); sessionStorage.setItem('yaris-pass', v);
+      g.hidden = true; document.body.classList.remove('gated'); startApp();
+    };
+    g.addEventListener('submit', ev => { ev.preventDefault(); go(); });
+    const b = $('[data-act=gate-go]', g); if (b) b.addEventListener('click', ev => { ev.preventDefault(); go(); });
+  }
+
   function go(tab) { ui.tab = tab; if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-tab],[data-act],[data-filter],[data-map],[data-color],[data-themem],[data-preview],[data-prov]'); if (!t || t.closest('#sheet .sheet-p') && !t.dataset.act) return;
     if (!['lightbox', 'scene-next'].includes(t.dataset.act)) YS.tap(); helloOnce();
-    if (t.dataset.prov) { sync.provider = t.dataset.prov; sync.error = ''; saveSync(); render(); return; }
+    if (t.dataset.prov) { sync.provider = 'github'; saveSync(); render(); return; }
     if (t.dataset.tab) { if (mapFsOn()) mapFs(false); go(t.dataset.tab); if (t.dataset.sub) setTimeout(() => { const el = $('#' + t.dataset.sub); el && el.scrollIntoView({ behavior: 'smooth' }); }, 80); return; }
     if (t.dataset.filter) { ui.filter = t.dataset.filter; render(); return; }
     if (t.dataset.map) { ui.mapMode = t.dataset.map; render(); return; }
@@ -1209,7 +1283,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       'hide-poi': () => { const p = poiById(id); if (!p) return; const o = state.pois.find(x => x.id === id) || { id, ref: true }; o.deleted = true; upsert('pois', o); persist(); if (map) map.closePopup(); ui.poi = null; render(); toast(`«${p.name}» скрыто`, () => { o.deleted = false; touch(o); persist(); render(); }); },
       'layer': () => toggleLayer(id), 'layers-all': setAllLayers, 'gps': () => locate(false), 'follow': () => locate(true),
       'cf': () => { ui.cf = ui.cf === id ? null : id; render(); }, 'cf-clear': () => { ui.cf = null; render(); }, 'cf-open': () => { ui.filter = ui.cf || 'all'; go('expenses'); },
-      'sel-poi': () => { if (e.target.closest('a,.link,.vis-b')) return; const p = poiById(id); if (!p) return; if (ui.poi === id && infoId === id) { closeMapInfo(); ui.poi = null; mapSelKey = selKey(); return; } if (ui.tab === 'route' && map) showPoiOnMap(p); else { ui.poi = id; ui.stage = poiStage(p); if (!layerOn(p.layer)) { cache.layers = cache.layers || {}; cache.layers[p.layer] = true; } go('route'); } },
+      'sel-poi': () => { if (e.target.closest('a,.link,.vis-b')) return; const p = poiById(id); if (!p) return; if (ui.poi === id && infoId === id) { closeMapInfo(); ui.poi = null; mapSelKey = selKey(); return; } if (!layerOn(p.layer)) { cache.layers = cache.layers || {}; cache.layers[p.layer] = true; } showPoiOnMap(p); },
       'visit-poi': () => { e.stopPropagation(); const p = poiById(id); if (!p) return; const o = state.pois.find(x => x.id === id) || { id, ref: true }; o.visited = !p.visited; upsert('pois', o);
         if (o.visited) { diaryAdd({ kind: 'visit', ref: id, name: p.name, lat: p.lat, lng: p.lng, stage: poiStage(p) }); YS.pin(); } else live(state.diary).filter(d => d.kind === 'visit' && d.ref === id).forEach(d => { d.deleted = true; touch(d); });
         persist(); if (map) map.closePopup(); render(); toast(o.visited ? '✓ Были здесь — записано в дневник' : 'Отметка снята'); },
@@ -1223,10 +1297,14 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       'dl-stage': () => { const pts = allPois().filter(p => poiStage(p) === id && phOf(p).length); dlPhotos(pts, 'Участок «' + ((state.stages.find(x => x.id === id) || {}).name || id) + '»', id); },
       'dl-all': () => { const pts = allPois().filter(p => phOf(p).length); dlPhotos(pts, 'Весь маршрут'); stagesSorted().forEach(st => sceneList(st.id)); },
       'cache-clear': async () => { if (!confirm('Удалить скачанные фото? Их можно будет загрузить снова при наличии интернета.')) return; await YCON.clear(); toast('Кэш фото очищен'); render(); },
-      'trip-create': () => { if (!YCLOUD || !YCLOUD.ok()) return toast('Браузер не поддерживает шифрование (нужен https:// или файл)'); joinTrip(YCLOUD.create()); },
-      'trip-join': () => { const v = ($('#trip-in') || {}).value || ''; joinTrip(v); },
-      'trip-leave': () => { if (!confirm(viewMode() ? 'Выйти из просмотра? Вернутся ваши данные на этом устройстве.' : 'Отключить облако? Данные останутся на телефоне; код поездки сохраните, чтобы подключиться снова.')) return; leaveTrip(); },
-      'share-view': () => shareTrip(true), 'share-full': () => shareTrip(false),
+      'trip-create': () => toast('Данные теперь хранятся на GitHub — см. настройки'),
+      'trip-join': () => toast('Достаточно пароля входа и кнопки синхронизации'),
+      'trip-leave': () => toast('Локальные данные всегда на устройстве. Ключ GitHub можно удалить в настройках.'),
+      'share-view': () => { const u = (YCON && YCON.SITE) || location.href.split('#')[0]; navigator.clipboard.writeText(u).then(() => toast('Ссылка на приложение скопирована. Пароль сообщите отдельно.'), () => toast(u)); },
+      'share-full': () => toast('Пароль входа сообщите лично. Ключ GitHub не пересылайте без нужды.'),
+      'pat-save': () => { const v = ($('#gh-pat') || {}).value || ''; if (!v.trim()) return toast('Вставьте ключ'); patSet(v); toast('Ключ GitHub сохранён только на этом устройстве'); render(); },
+      'pat-clear': () => { patSet(''); toast('Ключ удалён с устройства'); render(); },
+      'pass-change': () => changePass(),
       'map-fs': () => mapFs(!mapFsOn()), 'map-info-x': () => { closeMapInfo(); ui.poi = null; mapSelKey = selKey(); },
       'list-toggle': () => { ui.listOpen = !ui.listOpen; const lay = $('#map-layout'), rail = $('#route-rail');
         if (lay) lay.classList.toggle('list-on', ui.listOpen), lay.classList.toggle('list-off', !ui.listOpen);
@@ -1371,7 +1449,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
     try {
       if (opts && opts.cloud && tripP() && tripP().mode === 'write') {
         const empty = { schema: 3, settings: { id: 'settings', budget: 2000000, rates: {}, updatedAt: now() }, expenses: [], fuel: [], service: [], stages: [], pois: [], categories: [], reminders: [], track: [], diary: [] };
-        try { await YCLOUD.put(sync.trip, { v: 1, ts: now(), device: sync.device, state: empty }); } catch (e) { toast('Облако не очистилось: ' + e.message + '. Сбрасываю только устройство.'); }
+        try { if (YCLOUD && patGet() && tripPass()) { const rem = await YCLOUD.getFile(sync.repo || YCLOUD.DEF_REPO, sync.file || YCLOUD.DEF_FILE, patGet()); const payload = await YCLOUD.seal({ v: 2, ts: now(), by: sync.device, state: empty }, tripPass()); await YCLOUD.putFile(sync.repo || YCLOUD.DEF_REPO, sync.file || YCLOUD.DEF_FILE, payload, rem.sha, patGet(), 'Yaris: очистка облака'); } } catch (e) { toast('Облако не очистилось: ' + e.message + '. Сбрасываю только устройство.'); }
       }
       if (YCON && YCON.clear) await YCON.clear();
       if (typeof caches !== 'undefined') { const ks = await caches.keys(); await Promise.all(ks.filter(k => /^yaris-/.test(k)).map(k => caches.delete(k))); }
@@ -1390,7 +1468,13 @@ create policy "yaris update" on yaris_sync for update using (true);`;
   // фоновая смена пейзажей участка на главной (каждые 25 с), если не просили «меньше движения»
   setInterval(() => { if (ui.tab !== 'overview' || document.visibilityState !== 'visible' || !navigator.onLine || $('#sheet.open') || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return; if (ui.sceneT && now() - ui.sceneT < 40000) return;
     const id = state.settings.placeTheme ? placeStage() : 'vlad', L0 = sceneList(id); if (L0.length < 2) return; ui.alt = ui.alt || {}; ui.alt[id] = (L0.indexOf(lastScene) + 1) % L0.length; applyTheme(); }, 25000);
-  renderSoundBtn(); trackWatch(); setTimeout(() => installBanner(false), 1500);
-  if (sessionStorage.getItem('yaris-updated')) { sessionStorage.removeItem('yaris-updated'); setTimeout(() => toast('✨ Приложение обновлено'), 900); }
-  render(); if (syncOn() && (sync.auto || viewMode())) syncNow(false);
+  function startApp() {
+    if (window.__yarisStarted) return; window.__yarisStarted = true;
+    renderSoundBtn(); trackWatch(); setTimeout(() => installBanner(false), 1500);
+    if (sessionStorage.getItem('yaris-updated')) { sessionStorage.removeItem('yaris-updated'); setTimeout(() => toast('✨ Приложение обновлено'), 900); }
+    render(); if (sync.auto && tripPass()) syncNow(false);
+  }
+  bindGate();
+  if (sessionStorage.getItem('yaris-unlocked') === '1' && tripPass()) startApp();
+  else { const g = $('#gate'); if (g) { g.hidden = false; document.body.classList.add('gated'); } else startApp(); }
 })();

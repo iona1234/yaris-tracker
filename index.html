@@ -16,6 +16,16 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<div id="gate" class="gate" hidden>
+  <form class="gate-p" autocomplete="off">
+    <div class="brand" style="pointer-events:none"><svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="lg-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#22c55e"/></linearGradient></defs><rect x="1" y="1" width="46" height="46" rx="14" fill="url(#lg-g)"/></svg><span class="brand-t"><b>Yaris Cross</b><small>Путешествие и импорт</small></span></div>
+    <h1>Вход</h1>
+    <p>Чтобы открыть приложение, введите пароль поездки. По умолчанию это <b>128500</b>. Его можно сменить в настройках.</p>
+    <p class="muted small">Экран пароля — удобство, а не серверная защита. Записи на GitHub шифруются этим паролем (AES-GCM).</p>
+    <label class="fld">Пароль<input id="gate-pass" type="password" name="pass" autocomplete="current-password" required autofocus></label>
+    <button type="submit" class="btn go" data-act="gate-go">Войти</button>
+  </form>
+</div>
 <header id="topbar" class="topbar">
   <div class="tb-in">
     <button class="brand" data-tab="overview" aria-label="Главная">
@@ -34,7 +44,7 @@
     </div>
   </div>
   <div id="actbar" class="actbar" role="toolbar" aria-label="Быстрые действия">
-    <button class="act-main" data-act="add-exp" title="Добавить трату (клавиша N)"><b>＋</b> Трата</button>
+    <button class="act-main" data-act="add-exp" title="Добавить трату (клавиша N)"><b>＋</b> <span>Трата</span></button>
     <button class="act-b" data-act="add-fuel" title="Записать заправку">⛽ <span>Заправка</span></button>
     <button id="gps-b" class="act-b gps" data-act="gps" title="Определить место по GPS">📍 <span>Где я</span></button>
     <button class="act-b ci" data-act="checkin" title="Отметиться: точка в трек и дневник">📌 <span>Я здесь</span></button>
@@ -64,6 +74,7 @@
 <script src="vendor/leaflet.markercluster.js"></script>
 <script src="data.js"></script>
 <script src="data/pois.js"></script>
+<script src="data/poi-media.js"></script>
 <script src="road.js"></script>
 <script src="photos.js"></script>
 <script src="charts.js"></script>
