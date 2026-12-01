@@ -788,7 +788,7 @@ body.scrolled .actbar{padding-top:8px}
 body.scrolled .act-b{background:var(--bg2);border-color:var(--line)}
 .act-main:hover,.act-b:hover{transform:translateY(-1px)}.act-main:active,.act-b:active{transform:scale(.97)}
 .act-b.gps.has{box-shadow:inset 0 0 0 2px #2f80ed}.act-b.gps.on{background:#2f80ed;color:#fff;border-color:#2f80ed}
-@media (max-width:899px){body.scrolled .tb-in{display:none}.nav-b[data-tab=settings]{display:none}}
+@media (max-width:899px){body.scrolled .tb-in{height:0;padding:0;overflow:visible}body.scrolled .tb-in>.brand,body.scrolled .tb-in>.tb-r{display:none}.nav-b[data-tab=settings]{display:none}}
 @media (max-width:380px){.act-b span{display:none}}
 
 /* герой: фото-панорама, Ken Burns, машина */
@@ -1045,7 +1045,7 @@ pre.sql{background:var(--bg2);padding:10px;border-radius:12px;font-size:12px;ove
 .leaflet-container{font-family:var(--font)}
 [data-theme=dark] .osm-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.7)}
 .demo-banner span{flex:1 1 220px}
-.view[data-tab=overview] .demo-banner{margin-top:4px}
+.view[data-view=overview] .demo-banner{margin-top:4px}
 [data-theme=dark] .leaflet-bar a{background:#1c2333;color:#e9edf5;border-color:#2a3244}
 [data-theme=dark] .leaflet-control-attribution{background:rgba(20,25,35,.7)!important;color:#aab}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -1447,6 +1447,26 @@ body.viewer #actbar,body.viewer [data-act=add-exp],body.viewer [data-act=add-fue
 .inst-b>div{flex:1;min-width:0}.inst-b>div>b{display:block;font-size:14px}.inst-b small{display:block;color:var(--muted);font-size:12px;line-height:1.35}
 @media (min-width:900px){.inst-b{bottom:20px;right:20px;left:auto;width:520px}}
 a.btn{text-decoration:none;display:inline-flex;align-items:center}
+/* карта: обёртка, полный экран, карточка точки */
+.map-wrap{position:relative;border-radius:16px}
+.map-wrap.fs{position:fixed;inset:0;z-index:90;border-radius:0;background:var(--bg)}
+.map-wrap.fs .map{height:100%!important;border-radius:0}
+.map-wrap:fullscreen{background:var(--bg)}
+body.map-fs-on{overflow:hidden}body.map-fs-on #actbar,body.map-fs-on .topbar{visibility:hidden}
+.map-fs{position:absolute;z-index:500;top:10px;right:10px;width:44px;height:44px;border-radius:12px;border:0;background:var(--card-solid);color:var(--text);font-size:21px;line-height:1;display:grid;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.3);cursor:pointer}
+.map-fs:hover{transform:scale(1.05)}
+.map-wrap.fs .map-fs{top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right))}
+.map-info{position:absolute;z-index:600;left:10px;right:10px;bottom:10px;max-height:62%;overflow:auto;overscroll-behavior:contain;background:var(--card-solid);color:var(--text);border-radius:18px;padding:14px 14px 12px;box-shadow:0 18px 44px -12px rgba(0,0,0,.6);transform:translateY(16px);opacity:0;transition:transform .3s cubic-bezier(.2,.8,.2,1),opacity .25s}
+.map-info.on{transform:none;opacity:1}.map-info[hidden]{display:none}
+.map-info .pp{max-width:none}.map-info .gal.big{grid-template-rows:repeat(2,minmax(60px,1fr))}.map-info .gal.big .gal-i:first-child{min-height:150px}
+.map-wrap.fs .map-info{bottom:calc(12px + env(safe-area-inset-bottom));max-height:55%}
+@media (min-width:900px){.map-info{left:auto;right:12px;top:64px;bottom:12px;width:380px;max-height:none}.map-wrap:not(.fs) .map-info{top:60px}}
+.mi-x{position:sticky;top:0;float:right;z-index:2;width:34px;height:34px;margin:-4px -4px 0 6px;border-radius:50%;border:0;background:var(--bg2);color:var(--text);font-size:15px;cursor:pointer}
+.mk-hit{display:grid!important;place-items:center;background:none;border:0}
+.mk-poi.ph{box-shadow:0 0 0 3px #fff,0 0 0 5px var(--lc),0 4px 10px rgba(0,0,0,.35)}
+@media (pointer:coarse){.mk-poi{transform:scale(1.12)}.leaflet-control-zoom a{width:40px!important;height:40px!important;line-height:40px!important;font-size:22px!important}}
+.map-wrap.fs{z-index:2000}
+#lightbox{z-index:2100}
 </style>
 </head>
 <body>
@@ -2494,15 +2514,19 @@ window.YEMB={"3/39/Zolotoy_Bridge_(October_2024)-0_16.jpg":"data:image/webp;base
     $('#hero-budget').innerHTML = `<div class="hb-row"><span>Потрачено</span><b>${rub(t.all)}</b></div><div class="bar-track"><div class="bar-fill ${t.all > state.settings.budget ? 'over' : ''}" style="width:${pct}%"></div></div><div class="hb-row small"><span>из ${rub(state.settings.budget)}</span><span>${t.all > state.settings.budget ? 'перерасход ' + rub(t.all - state.settings.budget) : 'осталось ' + rub(state.settings.budget - t.all)}</span></div>`;
     $('#sync-dot').className = 'sync-dot ' + syncClass();
     $('#sync-dot').title = syncLabel();
-    document.body.classList.toggle('hero-compact', ui.tab !== 'overview'); document.body.dataset.tab = ui.tab;
+    document.body.classList.toggle('hero-compact', ui.tab !== 'overview'); document.body.dataset.view = ui.tab;
   }
+  let renderPending = false;
   function render() {
+    // карта на весь экран: не трогаем вкладку (иначе браузер выйдет из полноэкранного режима), только обновляем слои
+    if (map && mapFsOn() && ui.tab === 'route') { renderPending = true; scCache = {}; drawStages(); drawPois(); drawSpends(); drawTrack(); drawGeo(); applyMapFocus(false); refreshMapInfo(); return; }
+    renderPending = false;
     scCache = {}; document.body.classList.toggle('viewer', !!viewMode());
     applyTheme(); renderNav(); renderHero();
     const v = $('#view'); const fn = { overview: vOverview, expenses: vExpenses, charts: vCharts, fuel: vFuel, route: vRoute, car: vCar, settings: vSettings }[ui.tab];
     if (map && ui.tab !== 'route') { destroyMap(); }
-    const tabChanged = v.dataset.tab !== ui.tab;
-    v.innerHTML = viewBanner() + (ui.tab === 'overview' ? fn() + demoBanner() : demoBanner() + fn()); v.dataset.tab = ui.tab;
+    const tabChanged = v.dataset.view !== ui.tab;
+    v.innerHTML = viewBanner() + (ui.tab === 'overview' ? fn() + demoBanner() : demoBanner() + fn()); v.dataset.view = ui.tab;
     if (tabChanged) { v.classList.remove('tab-in'); void v.offsetWidth; v.classList.add('tab-in'); }
     if (YCON) { YCON.fix(v); const cs = $('#cache-st', v); if (cs) YCON.stats().then(st => { cs.textContent = st.n ? `Скачано фото: ${st.n}${st.bytes ? ' · хранилище браузера ≈' + (st.bytes / 1048576).toFixed(1) + ' МБ' : ''}` : 'Скачанных фото пока нет — они кэшируются по мере просмотра.'; }); }
     renderGeoBar();
@@ -2741,7 +2765,7 @@ window.YEMB={"3/39/Zolotoy_Bridge_(October_2024)-0_16.jpg":"data:image/webp;base
     const g = geoFresh() ? ui.geo : null;
     return `<section class="card map-card"><div class="card-h"><h3>Карта маршрута</h3><div class="h-btns"><button id="follow-b" class="btn sm ghost ${ui.follow ? 'on' : ''}" data-act="follow" title="Следить за мной">🧭 Следить</button><div class="seg-ctl"><button class="${ui.mapMode === 'map' ? 'on' : ''}" data-map="map">Карта</button><button class="${ui.mapMode === 'scheme' ? 'on' : ''}" data-map="scheme">Схема</button></div></div></div>
       ${layerChips()}
-      <div id="map" class="map ${ui.mapMode}">${ui.mapMode === 'scheme' || !window.L ? schemeSVG() : ''}</div>
+      <div id="map-wrap" class="map-wrap ${ui.mapMode}"><div id="map" class="map ${ui.mapMode}">${ui.mapMode === 'scheme' || !window.L ? schemeSVG() : ''}</div>${ui.mapMode === 'map' && window.L ? '<button class="map-fs" data-act="map-fs" title="Карта на весь экран" aria-label="Карта на весь экран">⛶</button><div id="map-info" class="map-info" hidden></div>' : ''}</div>
       ${ui.pickPoi ? `<div class="pick-hint">👆 Коснитесь карты, чтобы поставить место <button class="btn sm ghost" data-act="pick-cancel">Отмена</button></div>` : `<div class="muted small map-hint">Долгое нажатие (или правый клик) на карте — добавить своё место. Числа в кружках — сгруппированные точки, приблизьте карту.</div>`}
       ${g ? `<div class="geo-line">📍 ${esc((state.stages.find(s => s.id === g.stage) || {}).name || '')} · км ${C.fmt(g.km)}${g.off > 3 ? ` · ${C.fmt(g.off)} км от трассы` : ''} · точность ±${C.fmt(g.acc)} м · ${new Date(g.ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}${nextFuelText(g.km)}</div>` : ''}
       <div class="route-prog"><div class="bar-track"><div class="bar-fill" style="width:${rk.total ? rk.done / rk.total * 100 : 0}%"></div></div><div class="hb-row small"><span>Пройдено ${C.fmt(rk.done)} км</span><span>всего ≈${C.fmt(rk.total)} км</span></div></div>
@@ -2798,11 +2822,33 @@ window.YEMB={"3/39/Zolotoy_Bridge_(October_2024)-0_16.jpg":"data:image/webp;base
     return st.slice(1).map((s, i) => ({ stage: s, pts: road.slice(idx[i], idx[i + 1] + 1) }));
   }
   let map = null, tileErr = 0, tileOk = 0;
-  function destroyMap() { if (map) { ui.mapView = { c: map.getCenter(), z: map.getZoom() }; map.remove(); map = null; } }
+  let mapWrap = null, mapSelKey = null, stageLayer = null;
+  function destroyMap() { if (map) { ui.mapView = { c: map.getCenter(), z: map.getZoom() }; if (mapFsOn()) mapFs(false); map.remove(); map = null; mapWrap = null; } }
+  const selKey = () => ui.poi ? 'p:' + ui.poi : ui.stage ? 's:' + ui.stage : '';
+  // вид карты меняем только по явному действию (выбор этапа/места, «показать на карте», слежение) — не при каждой перерисовке
+  function applyMapFocus(first) {
+    const st = stagesSorted(), k = selKey(), sel = ui.poi ? poiById(ui.poi) : ui.stage ? state.stages.find(s => s.id === ui.stage) : null;
+    if (ui.focus) { const f = ui.focus; ui.focus = null; map.setView([f.lat, f.lng], 14); setTimeout(() => { const m = spendMarks[f.id] || trackMarks[f.id]; if (m) m.openPopup(); }, 250); }
+    else if (sel && k !== mapSelKey) map.setView([sel.lat, sel.lng], ui.poi ? Math.max(13, first ? 0 : map.getZoom()) : 9);
+    else if (first) { if (ui.follow && geoFresh()) map.setView([ui.geo.lat, ui.geo.lng], 12); else if (ui.mapView) map.setView(ui.mapView.c, ui.mapView.z); else map.fitBounds(L.latLngBounds(st.map(s => [s.lat, s.lng])), { padding: [20, 20] }); }
+    mapSelKey = k;
+  }
+  function drawStages() {
+    if (!map) return; if (stageLayer) map.removeLayer(stageLayer); stageLayer = L.layerGroup();
+    stagesSorted().forEach((s, i) => {
+      const m = L.marker([s.lat, s.lng], { icon: L.divIcon({ className: '', html: `<div class="mk ${s.done ? 'done' : ''} ${ui.stage === s.id ? 'sel' : ''}" style="--tc:${D.THEMES[s.theme].accent}">${s.done ? '✓' : i + 1}</div>`, iconSize: [34, 34], iconAnchor: [17, 17] }), zIndexOffset: 300 });
+      m.bindTooltip(esc(s.name), { direction: 'top', offset: [0, -14] }); m.on('click', () => selectStage(s.id)); stageLayer.addLayer(m); });
+    stageLayer.addTo(map);
+  }
   function afterRoute() {
-    if (ui.mapMode !== 'map' || !window.L) return;
-    const el = $('#map'); destroyMap(); tileErr = 0; tileOk = 0;
-    map = L.map(el, { zoomControl: true, attributionControl: true, tap: true });
+    if (ui.mapMode !== 'map' || !window.L) { if (map) destroyMap(); return; }
+    const ph = $('#map-wrap');
+    if (map && mapWrap && ph && ph !== mapWrap) { // перерисовка вкладки: возвращаем ту же карту (зум и положение сохраняются)
+      ph.replaceWith(mapWrap); map.invalidateSize(false); drawStages(); drawPois(); drawSpends(); drawTrack(); drawGeo(); applyMapFocus(false); refreshMapInfo(); return; }
+    const el = $('#map'); destroyMap(); tileErr = 0; tileOk = 0; mapWrap = ph; mapSelKey = null;
+    map = L.map(el, { zoomControl: true, attributionControl: true, tap: true, wheelPxPerZoomLevel: 90, zoomSnap: 0.5, bounceAtZoomLimits: false });
+    map.on('moveend zoomend', () => { if (map) ui.mapView = { c: map.getCenter(), z: map.getZoom() }; });
+    L.DomEvent.disableClickPropagation($('#map-info', mapWrap)); L.DomEvent.disableScrollPropagation($('#map-info', mapWrap));
     const TILES = [
       ['https://tile.openstreetmap.org/{z}/{x}/{y}.png', '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'],
       ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', 'Tiles © Esri · © OpenStreetMap']];
@@ -2816,32 +2862,44 @@ window.YEMB={"3/39/Zolotoy_Bridge_(October_2024)-0_16.jpg":"data:image/webp;base
         toast('Нет интернета — показываю схему маршрута'); ui.mapMode = 'scheme'; destroyMap(); render(); } });
     };
     addTiles();
-    const st = stagesSorted();
-    roadSegments().forEach(g => L.polyline(g.pts, { weight: g.stage.done ? 6 : 4, opacity: g.stage.done ? .95 : .75, dashArray: g.stage.done ? null : '8 8', className: 'route-line' + (g.stage.done ? ' done' : '') }).addTo(map));
-    st.forEach((s, i) => {
-      const m = L.marker([s.lat, s.lng], { icon: L.divIcon({ className: '', html: `<div class="mk ${s.done ? 'done' : ''} ${ui.stage === s.id ? 'sel' : ''}" style="--tc:${D.THEMES[s.theme].accent}">${s.done ? '✓' : i + 1}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(map);
-      m.bindTooltip(esc(s.name), { direction: 'top', offset: [0, -14] }); m.on('click', () => selectStage(s.id));
-    });
-    drawPois(); drawSpends(); drawTrack();
+    roadSegments().forEach(g => L.polyline(g.pts, { weight: g.stage.done ? 6 : 4, opacity: g.stage.done ? .95 : .75, dashArray: g.stage.done ? null : '8 8', className: 'route-line' + (g.stage.done ? ' done' : ''), interactive: false }).addTo(map));
+    drawStages(); drawPois(); drawSpends(); drawTrack();
     map.on('popupopen', (e) => { const el = e.popup.getElement(); if (YCON && el) { YCON.fix(el); } });
     map.on('click', (e) => { if (ui.pickPoi) { const d = ui.pickPoi; ui.pickPoi = null; d.lat = +e.latlng.lat.toFixed(5); d.lng = +e.latlng.lng.toFixed(5); render(); poiForm(d); } });
     map.on('contextmenu', (e) => { if (e.originalEvent && e.originalEvent.preventDefault) e.originalEvent.preventDefault(); const lat = +e.latlng.lat.toFixed(5), lng = +e.latlng.lng.toFixed(5); poiForm({ stage: stageOfKm(onRoad(lat, lng).km), layer: 'user', lat, lng }); });
     map.on('dragstart', () => { if (ui.follow) { stopFollow(); toast('Слежение выключено — вы сдвинули карту'); } });
-    drawGeo();
-    const sel = ui.poi ? poiById(ui.poi) : ui.stage ? state.stages.find(s => s.id === ui.stage) : null;
-    if (ui.focus) { const f = ui.focus; ui.focus = null; map.setView([f.lat, f.lng], 14); setTimeout(() => { const m = spendMarks[f.id] || trackMarks[f.id]; if (m) m.openPopup(); }, 250); }
-    else if (sel) map.setView([sel.lat, sel.lng], ui.poi ? 13 : 9); else if (ui.follow && geoFresh()) map.setView([ui.geo.lat, ui.geo.lng], 12); else if (ui.mapView) map.setView(ui.mapView.c, ui.mapView.z); else map.fitBounds(L.latLngBounds(st.map(s => [s.lat, s.lng])), { padding: [20, 20] });
+    map.on('click', () => { if (!ui.pickPoi) closeMapInfo(); });
+    drawGeo(); applyMapFocus(true); refreshMapInfo();
     setTimeout(() => map && map.invalidateSize(), 60);
   }
+  // ---------- карточка точки поверх карты (тап по маркеру) ----------
+  let infoId = null;
+  function openMapInfo(p) { const box = mapWrap && $('#map-info', mapWrap); if (!box) return; infoId = p.id;
+    box.innerHTML = `<button class="mi-x" data-act="map-info-x" aria-label="Закрыть">✕</button>${poiHTML(p, true)}`; box.hidden = false; box.scrollTop = 0; requestAnimationFrame(() => box.classList.add('on'));
+    if (YCON) YCON.fix(box); YS.soft();
+    // сдвинуть карту, чтобы точка не пряталась под карточкой
+    try { const h = box.offsetHeight, H = map.getSize().y, pt = map.latLngToContainerPoint([p.lat, p.lng]); if (pt.y > H - h - 30) map.panBy([0, pt.y - (H - h) / 2 + 20], { animate: true }); } catch (e) { } }
+  function closeMapInfo() { const box = mapWrap && $('#map-info', mapWrap); infoId = null; if (!box) return; box.classList.remove('on'); box.hidden = true; box.innerHTML = ''; }
+  function refreshMapInfo() { if (!infoId) return; const p = poiById(infoId); if (p) openMapInfo(p); else closeMapInfo(); }
+  // ---------- карта на весь экран ----------
+  const mapFsOn = () => !!(mapWrap && mapWrap.classList.contains('fs'));
+  function mapFs(on) { if (!mapWrap) return; const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (on) { const rq = mapWrap.requestFullscreen || mapWrap.webkitRequestFullscreen; mapWrap.classList.add('fs'); document.body.classList.add('map-fs-on');
+      if (rq && !/iPhone|iPod/.test(navigator.userAgent)) { try { const r = rq.call(mapWrap); if (r && r.catch) r.catch(() => { }); } catch (e) { } } }
+    else { mapWrap.classList.remove('fs'); document.body.classList.remove('map-fs-on'); if (fsEl) { const ex = document.exitFullscreen || document.webkitExitFullscreen; try { const r = ex.call(document); if (r && r.catch) r.catch(() => { }); } catch (e) { } } }
+    const b = $('.map-fs', mapWrap); if (b) { b.textContent = on ? '✕' : '⛶'; b.title = on ? 'Свернуть карту' : 'Карта на весь экран'; }
+    [60, 250, 600].forEach(t => setTimeout(() => map && map.invalidateSize(), t)); if (!on && renderPending) setTimeout(render, 0); }
+  const onFsChange = () => { const fsEl = document.fullscreenElement || document.webkitFullscreenElement; if (!fsEl && mapFsOn()) mapFs(false); };
+  document.addEventListener('fullscreenchange', onFsChange); document.addEventListener('webkitfullscreenchange', onFsChange);
   let poiLayers = {}, geoLayer = null;
   function drawPois() {
     if (!map) return; Object.values(poiLayers).forEach(g => map.removeLayer(g)); poiLayers = {};
     const groups = {}; allPois().forEach(p => (groups[p.layer] = groups[p.layer] || []).push(p));
     Object.entries(groups).forEach(([k, arr]) => { const LY = LAYERS[k] || LAYERS.user;
-      const grp = L.markerClusterGroup ? L.markerClusterGroup({ maxClusterRadius: 42, disableClusteringAtZoom: 12, showCoverageOnHover: false, spiderfyOnMaxZoom: true, chunkedLoading: true,
-        iconCreateFunction: (c) => L.divIcon({ className: '', html: `<div class="mk-cl" style="--lc:${LY.color}"><span>${LY.icon}</span><b>${c.getChildCount()}</b></div>`, iconSize: [40, 40], iconAnchor: [20, 20] }) }) : L.layerGroup();
-      arr.forEach(p => { const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', html: `<div class="mk-poi ${p.visited ? 'v' : ''} ${ui.poi === p.id ? 'sel' : ''} ${p.must ? 'must' : ''}" style="--lc:${LY.color}">${LY.icon}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }), title: p.name, keyboard: false });
-        m.bindPopup(() => poiHTML(p), { maxWidth: 280, autoPanPadding: [20, 60] }); m.on('click', () => { ui.poi = p.id; applyTheme(); }); grp.addLayer(m); });
+      const grp = L.markerClusterGroup ? L.markerClusterGroup({ maxClusterRadius: 46, disableClusteringAtZoom: 12, showCoverageOnHover: false, spiderfyOnMaxZoom: true, zoomToBoundsOnClick: true, chunkedLoading: true,
+        iconCreateFunction: (c) => L.divIcon({ className: '', html: `<div class="mk-cl" style="--lc:${LY.color}"><span>${LY.icon}</span><b>${c.getChildCount()}</b></div>`, iconSize: [44, 44], iconAnchor: [22, 22] }) }) : L.layerGroup();
+      arr.forEach(p => { const ph = p.pk && p.ph && p.ph.length; const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: 'mk-hit', html: `<div class="mk-poi ${p.visited ? 'v' : ''} ${ui.poi === p.id ? 'sel' : ''} ${p.must ? 'must' : ''} ${ph ? 'ph' : ''}" style="--lc:${LY.color}">${LY.icon}</div>`, iconSize: [40, 40], iconAnchor: [20, 20] }), title: p.name, keyboard: false, riseOnHover: true });
+        m.on('click', () => { ui.poi = p.id; mapSelKey = selKey(); openMapInfo(p); applyTheme(); }); grp.addLayer(m); });
       poiLayers[k] = grp; if (layerOn(k)) grp.addTo(map); });
   }
   let spendLayer = null, trackLayer = null, spendMarks = {}, trackMarks = {};
@@ -3195,7 +3253,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
   // ---------- просмотр фото ----------
   function lightbox(pid, i) {
     const p = poiById(pid) || PK.points.find(x => x.id === pid); const ph = phOf(p); if (!ph.length) return; i = (+i || 0) % ph.length;
-    let el = $('#lightbox'); if (!el) { el = document.createElement('div'); el.id = 'lightbox'; document.body.appendChild(el); }
+    let el = $('#lightbox'); if (!el) { el = document.createElement('div'); el.id = 'lightbox'; } const host = document.fullscreenElement || document.webkitFullscreenElement || document.body; if (el.parentNode !== host) host.appendChild(el);
     const x = ph[i], big = YCON.url(x[0], window.innerWidth > 1100 ? 1920 : 1280, x[4]);
     el.innerHTML = `<div class="lb-bg" data-lb="x"></div><figure><img src="${esc(big)}" alt="${esc(p.name)}" data-f="${esc(x[0])}" data-w="${window.innerWidth > 1100 ? 1920 : 1280}"${x[4] ? ` data-ow="${x[4]}"` : ''}><figcaption><b>${esc(p.name)}</b>${x[3] ? ` <em>· ${esc(x[3])}</em>` : ''}<small>Фото: ${esc(x[1])} · ${esc(x[2])} · <a href="${YCON.page(x[0])}" target="_blank" rel="noopener">Commons ↗</a></small></figcaption></figure>
       ${ph.length > 1 ? `<button class="lb-n lb-p" data-lb="p" aria-label="Назад">‹</button><button class="lb-n lb-nx" data-lb="n" aria-label="Вперёд">›</button><div class="lb-dots">${ph.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>` : ''}<button class="lb-x" data-lb="x" aria-label="Закрыть">✕</button>
@@ -3274,7 +3332,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
     const t = e.target.closest('[data-tab],[data-act],[data-filter],[data-map],[data-color],[data-themem],[data-preview],[data-prov]'); if (!t || t.closest('#sheet .sheet-p') && !t.dataset.act) return;
     if (!['lightbox', 'scene-next'].includes(t.dataset.act)) YS.tap(); helloOnce();
     if (t.dataset.prov) { sync.provider = t.dataset.prov; sync.error = ''; saveSync(); render(); return; }
-    if (t.dataset.tab) { go(t.dataset.tab); if (t.dataset.sub) setTimeout(() => { const el = $('#' + t.dataset.sub); el && el.scrollIntoView({ behavior: 'smooth' }); }, 80); return; }
+    if (t.dataset.tab) { if (mapFsOn()) mapFs(false); go(t.dataset.tab); if (t.dataset.sub) setTimeout(() => { const el = $('#' + t.dataset.sub); el && el.scrollIntoView({ behavior: 'smooth' }); }, 80); return; }
     if (t.dataset.filter) { ui.filter = t.dataset.filter; render(); return; }
     if (t.dataset.map) { ui.mapMode = t.dataset.map; render(); return; }
     if (t.dataset.color) { state.settings.car.color = t.dataset.color; touch(state.settings); commit(); return; }
@@ -3294,7 +3352,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       'visit-poi': () => { e.stopPropagation(); const p = poiById(id); if (!p) return; const o = state.pois.find(x => x.id === id) || { id, ref: true }; o.visited = !p.visited; upsert('pois', o);
         if (o.visited) { diaryAdd({ kind: 'visit', ref: id, name: p.name, lat: p.lat, lng: p.lng, stage: poiStage(p) }); YS.pin(); } else live(state.diary).filter(d => d.kind === 'visit' && d.ref === id).forEach(d => { d.deleted = true; touch(d); });
         persist(); if (map) map.closePopup(); render(); toast(o.visited ? '✓ Были здесь — записано в дневник' : 'Отметка снята'); },
-      'poi-more': () => { const p = poiById(id); if (!p) return; ui.poi = id; ui.stage = poiStage(p); if (map) map.closePopup(); if (ui.tab !== 'route') go('route'); else render(); setTimeout(() => { const el = $('#poi-inset'); el && el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120); },
+      'poi-more': () => { const p = poiById(id); if (!p) return; if (mapFsOn()) mapFs(false); closeMapInfo(); ui.poi = id; ui.stage = poiStage(p); mapSelKey = selKey(); if (map) map.closePopup(); if (ui.tab !== 'route') go('route'); else render(); setTimeout(() => { const el = $('#poi-inset'); el && el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120); },
       'lightbox': () => { e.stopPropagation(); lightbox(id, t.dataset.i); },
       'exp-map': () => { e.stopPropagation(); const x = spends().find(z => z.id === id); if (!x || !x.geo) return; ui.focus = { id, lat: x.geo.lat, lng: x.geo.lng }; ui.stage = spendStage(x) || null; ui.poi = null; ui.mapMode = 'map'; cache.layers = cache.layers || {}; cache.layers.spend = true; go('route'); },
       'flt': () => { ui.filter = id; ui.q = ''; go('expenses'); },
@@ -3308,6 +3366,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       'trip-join': () => { const v = ($('#trip-in') || {}).value || ''; joinTrip(v); },
       'trip-leave': () => { if (!confirm(viewMode() ? 'Выйти из просмотра? Вернутся ваши данные на этом устройстве.' : 'Отключить облако? Данные останутся на телефоне; код поездки сохраните, чтобы подключиться снова.')) return; leaveTrip(); },
       'share-view': () => shareTrip(true), 'share-full': () => shareTrip(false),
+      'map-fs': () => mapFs(!mapFsOn()), 'map-info-x': () => { closeMapInfo(); ui.poi = null; mapSelKey = selKey(); },
       'install': doInstall, 'inst-hide': () => { localStorage.setItem('yaris-inst-hide', '1'); const b = $('#inst'); if (b) b.remove(); },
       'share-app': () => { const u = (YCON && YCON.SITE) || location.href.split('#')[0]; if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) navigator.share({ title: 'Yaris Cross — путешествие', url: u }).catch(() => { }); else navigator.clipboard.writeText(u).then(() => toast('Ссылка скопирована'), () => prompt('Ссылка на приложение:', u)); },
       'sound-toggle': () => { const on = YS.toggle(); toast(on ? '🔊 Звуки включены' : '🔇 Звуки выключены'); renderSoundBtn(); },
@@ -3345,7 +3404,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
   });
   document.addEventListener('input', (e) => { if (e.target.hasAttribute('data-q')) { ui.q = e.target.value; const pos = e.target.selectionStart; render(); const s = $('[data-q]'); s.focus(); s.setSelectionRange(pos, pos); } });
   document.addEventListener('keydown', (e) => { const lb = $('#lightbox.open'); if (lb) { const k = { Escape: '.lb-x', ArrowRight: '.lb-nx', ArrowLeft: '.lb-p' }[e.key]; if (k) { e.preventDefault(); const b = $(k, lb); b && b.click(); } return; }
-    if (e.key === 'Escape') closeSheet(); if (e.key === 'n' && !e.target.closest('input,textarea,select') && !$('#sheet.open')) { e.preventDefault(); expenseForm(); } });
+    if (e.key === 'Escape') { if ($('#sheet.open')) closeSheet(); else if (mapFsOn()) mapFs(false); else if (infoId) closeMapInfo(); } if (e.key === 'n' && !e.target.closest('input,textarea,select') && !$('#sheet.open')) { e.preventDefault(); expenseForm(); } });
   window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h && h !== ui.tab && TABS.some(t => t[0] === h)) { ui.tab = h; render(); } });
   window.addEventListener('storage', (e) => { if (e.key === KEY) { state = normalize(safeJSON(e.newValue)); render(); } });
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (map) map.invalidateSize(); }, 150); });
@@ -3359,7 +3418,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || reloaded) return; if ($('#sheet.open')) { toast('Доступно обновление — оно применится при следующем открытии'); return; } reloaded = true; sessionStorage.setItem('yaris-updated', '1'); location.reload(); });
   }
 
-  window.YarisApp = { get state() { return state; }, fuelStats, totals, merge, loadDemo };
+  window.YarisApp = { get state() { return state; }, get map() { return map; }, render, fuelStats, totals, merge, loadDemo };
   tick(); setInterval(tick, 15000);
   const onScroll = () => { document.body.classList.toggle('scrolled', window.scrollY > 40); }; window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
   // лёгкий параллакс фото и машины от курсора (только мышь)

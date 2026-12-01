@@ -57,7 +57,7 @@ body.scrolled .actbar{padding-top:8px}
 body.scrolled .act-b{background:var(--bg2);border-color:var(--line)}
 .act-main:hover,.act-b:hover{transform:translateY(-1px)}.act-main:active,.act-b:active{transform:scale(.97)}
 .act-b.gps.has{box-shadow:inset 0 0 0 2px #2f80ed}.act-b.gps.on{background:#2f80ed;color:#fff;border-color:#2f80ed}
-@media (max-width:899px){body.scrolled .tb-in{display:none}.nav-b[data-tab=settings]{display:none}}
+@media (max-width:899px){body.scrolled .tb-in{height:0;padding:0;overflow:visible}body.scrolled .tb-in>.brand,body.scrolled .tb-in>.tb-r{display:none}.nav-b[data-tab=settings]{display:none}}
 @media (max-width:380px){.act-b span{display:none}}
 
 /* герой: фото-панорама, Ken Burns, машина */
@@ -314,7 +314,7 @@ pre.sql{background:var(--bg2);padding:10px;border-radius:12px;font-size:12px;ove
 .leaflet-container{font-family:var(--font)}
 [data-theme=dark] .osm-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.7)}
 .demo-banner span{flex:1 1 220px}
-.view[data-tab=overview] .demo-banner{margin-top:4px}
+.view[data-view=overview] .demo-banner{margin-top:4px}
 [data-theme=dark] .leaflet-bar a{background:#1c2333;color:#e9edf5;border-color:#2a3244}
 [data-theme=dark] .leaflet-control-attribution{background:rgba(20,25,35,.7)!important;color:#aab}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -716,3 +716,23 @@ body.viewer #actbar,body.viewer [data-act=add-exp],body.viewer [data-act=add-fue
 .inst-b>div{flex:1;min-width:0}.inst-b>div>b{display:block;font-size:14px}.inst-b small{display:block;color:var(--muted);font-size:12px;line-height:1.35}
 @media (min-width:900px){.inst-b{bottom:20px;right:20px;left:auto;width:520px}}
 a.btn{text-decoration:none;display:inline-flex;align-items:center}
+/* карта: обёртка, полный экран, карточка точки */
+.map-wrap{position:relative;border-radius:16px}
+.map-wrap.fs{position:fixed;inset:0;z-index:90;border-radius:0;background:var(--bg)}
+.map-wrap.fs .map{height:100%!important;border-radius:0}
+.map-wrap:fullscreen{background:var(--bg)}
+body.map-fs-on{overflow:hidden}body.map-fs-on #actbar,body.map-fs-on .topbar{visibility:hidden}
+.map-fs{position:absolute;z-index:500;top:10px;right:10px;width:44px;height:44px;border-radius:12px;border:0;background:var(--card-solid);color:var(--text);font-size:21px;line-height:1;display:grid;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.3);cursor:pointer}
+.map-fs:hover{transform:scale(1.05)}
+.map-wrap.fs .map-fs{top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right))}
+.map-info{position:absolute;z-index:600;left:10px;right:10px;bottom:10px;max-height:62%;overflow:auto;overscroll-behavior:contain;background:var(--card-solid);color:var(--text);border-radius:18px;padding:14px 14px 12px;box-shadow:0 18px 44px -12px rgba(0,0,0,.6);transform:translateY(16px);opacity:0;transition:transform .3s cubic-bezier(.2,.8,.2,1),opacity .25s}
+.map-info.on{transform:none;opacity:1}.map-info[hidden]{display:none}
+.map-info .pp{max-width:none}.map-info .gal.big{grid-template-rows:repeat(2,minmax(60px,1fr))}.map-info .gal.big .gal-i:first-child{min-height:150px}
+.map-wrap.fs .map-info{bottom:calc(12px + env(safe-area-inset-bottom));max-height:55%}
+@media (min-width:900px){.map-info{left:auto;right:12px;top:64px;bottom:12px;width:380px;max-height:none}.map-wrap:not(.fs) .map-info{top:60px}}
+.mi-x{position:sticky;top:0;float:right;z-index:2;width:34px;height:34px;margin:-4px -4px 0 6px;border-radius:50%;border:0;background:var(--bg2);color:var(--text);font-size:15px;cursor:pointer}
+.mk-hit{display:grid!important;place-items:center;background:none;border:0}
+.mk-poi.ph{box-shadow:0 0 0 3px #fff,0 0 0 5px var(--lc),0 4px 10px rgba(0,0,0,.35)}
+@media (pointer:coarse){.mk-poi{transform:scale(1.12)}.leaflet-control-zoom a{width:40px!important;height:40px!important;line-height:40px!important;font-size:22px!important}}
+.map-wrap.fs{z-index:2000}
+#lightbox{z-index:2100}
