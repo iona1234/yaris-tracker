@@ -903,3 +903,8 @@ body > .map-info.modal{position:fixed}
 html[data-theme=dark] .pp-vid{color:#d7c6ff;background:color-mix(in srgb,#7d5bd0 28%,transparent)}
 .prow.vid b,.rr-pts li.vid b{box-shadow:inset 3px 0 0 #7d5bd0}
 .mi-hero img,.pp.full .gal-i:first-child img,#map-info img{content-visibility:visible}
+
+.pp-cr.nophoto{display:flex;align-items:center;gap:6px;padding:8px 10px;border-radius:10px;background:var(--bg2);color:var(--muted);font-size:12px;margin:0 0 10px}
+
+.mi-hero.one{grid-template-columns:1fr}.mi-hero.one .mi-ph.main{grid-row:auto;min-height:0;aspect-ratio:16/10}.gal.one{grid-template-columns:1fr}.gal.one .gal-i{aspect-ratio:16/10}.gal.big.one .gal-i:first-child{grid-row:auto;min-height:0}
+@media (max-width:699px){.mi-hero.one .mi-ph.main{grid-column:auto}}

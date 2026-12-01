@@ -63,7 +63,7 @@
     im.dataset.fb = String(step + 1);
     if (step === 0) { im.src = rawUrl(f, 960, ow); return; }
     if (step === 1) { im.src = rawUrl(f, 960, ow, SITE + 'content/img/thumb/'); return; }
-    if (step === 2) { im.src = commons(f, 960, ow); return; }
+    if (step === 2 && !is2g(f)) { im.src = commons(f, 960, ow); return; }
     if (im.parentNode) im.parentNode.classList.add('na');
   }
   async function keep(u) {
@@ -71,7 +71,10 @@
     const set = await loadIndex(); if (set.has(u)) return;
     try { const c = await caches.open(CN); const r = await fetch(u, { mode: 'cors' }); if (r.ok) { await c.put(u, r); set.add(u); } } catch (e) { }
   }
-  function photos(p) { if (!p) return []; return p.ph || PK.extra[p.id] || []; }
+  // фото карточки места — только то, что собрано для ЭТОЙ точки (2ГИС + свои уникальные снимки); общих «окрестных» фото больше нет
+  function photos(p) { if (!p) return []; const g = window.Y2GIS && window.Y2GIS.items && window.Y2GIS.items[p.id]; return g && g.ph ? g.ph : []; }
+  const is2g = (f) => /^2gis\//.test(f || '');
+  function credit(x) { return is2g(x && x[0]) ? { t: '2ГИС', u: x[5] || 'https://2gis.ru/' } : { t: 'Wikimedia Commons', u: page(x && x[0]) }; }
   function stagePhotos(stageId, stageOf) {
     return PK.points.filter(p => (p.layer === 'view' || p.layer === 'sight' || p.layer === 'hot') && p.id[0] === 'c' && stageOf(p) === stageId).flatMap(p => (p.ph || []).slice(0, 2).map(x => ({ p, x })));
   }
@@ -113,5 +116,5 @@
     keep(rawUrl(im.dataset.f, 960, +im.dataset.ow || 0));
   }
   if (typeof document !== 'undefined') document.addEventListener('load', ev => { const im = ev.target; if (im && im.tagName === 'IMG' && im.dataset && im.dataset.f) keepHi(im); }, true);
-  window.YCON = { url, rawUrl, commons, fb, SITE, get MIR() { return mirrorBase(); }, page, fix, keep, keepHi, photos, stagePhotos, download, stats, clear, remotePack, applyPack, get base() { return mirrorBase(); }, setBase(v) { if (v) localStorage.setItem(BKEY, v.trim()); else localStorage.removeItem(BKEY); cachedSet = null; }, DEF, CN, pack: PK, pickW };
+  window.YCON = { credit, is2g, url, rawUrl, commons, fb, SITE, get MIR() { return mirrorBase(); }, page, fix, keep, keepHi, photos, stagePhotos, download, stats, clear, remotePack, applyPack, get base() { return mirrorBase(); }, setBase(v) { if (v) localStorage.setItem(BKEY, v.trim()); else localStorage.removeItem(BKEY); cachedSet = null; }, DEF, CN, pack: PK, pickW };
 })();

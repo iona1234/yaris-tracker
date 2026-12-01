@@ -171,7 +171,7 @@
     poiCache.forEach(p => {
       if (p.km == null) { try { const r = onRoad(p.lat, p.lng); p.km = Math.round(r.km); p.off = r.off; } catch (e) { p.km = 0; } }
       const m = media[p.id];
-      if (m) { if ((!p.ph || !p.ph.length) && m.ph) p.ph = m.ph; if (!p.what && m.what) p.what = m.what; if (m.src) p.phSrc = m.src; }
+      if (m && !p.what && m.what) p.what = m.what;
     });
     return poiCache;
   }
@@ -204,11 +204,12 @@
     const sizes = ww <= 330 ? '(max-width:699px) 45vw, 330px' : '(max-width:699px) 92vw, 640px';
     return `<img ${cls ? `class="${cls}" ` : ''}loading="${eager ? 'eager' : 'lazy'}" decoding="async" data-f="${esc(x[0])}" data-w="${ww}"${x[4] ? ` data-ow="${x[4]}"` : ''} src="${esc(src)}" srcset="${esc(srcset)}" sizes="${sizes}" alt="${esc(alt || '')}" onerror="window.YCON&&YCON.fb(this)">`;
   };
+  const crHTML = (ph) => { if (!ph.length) return '<div class="pp-cr nophoto">📷 Нет фото места — в 2ГИС для этой точки их не нашлось</div>'; const seen = new Set(); const parts = []; ph.slice(0, 4).forEach(x => { const c = YCON.credit(x), k = c.t + (YCON.is2g(x[0]) ? x[5] : x[1] + x[2]); if (seen.has(k)) return; seen.add(k); parts.push(YCON.is2g(x[0]) ? `фото: <a href="${esc(c.u)}" target="_blank" rel="noopener">2ГИС ↗</a>` : `фото: ${esc(x[1])} · ${esc(x[2])} — <a href="${esc(c.u)}" target="_blank" rel="noopener">Wikimedia Commons ↗</a>`); }); return `<div class="pp-cr">${parts.join('; ')}</div>`; };
   function galHTML(p, n, big) { const ph = phOf(p); if (!ph.length || !YCON) return '';
-    return `<div class="gal ${big ? 'big' : ''}">${ph.slice(0, n || 3).map((x, i) => `<button type="button" class="gal-i" data-act="lightbox" data-id="${p.id}" data-i="${i}" aria-label="Фото ${i + 1}">${imgTag(x, big && !i ? 960 : 330, p.name, '', !!(big && !i))}${x[3] ? `<em>${esc(x[3])}</em>` : ''}</button>`).join('')}</div>`; }
+    return `<div class="gal ${big ? 'big' : ''} ${ph.length === 1 ? 'one' : ''}">${ph.slice(0, n || 3).map((x, i) => `<button type="button" class="gal-i" data-act="lightbox" data-id="${p.id}" data-i="${i}" aria-label="Фото ${i + 1}">${imgTag(x, big && !i ? 960 : 330, p.name, '', !!(big && !i))}${x[3] ? `<em>${esc(x[3])}</em>` : ''}</button>`).join('')}</div>`; }
   function poiHTML(p, full) { const L = LAYERS[p.layer] || LAYERS.user, ph = phOf(p);
     const info = p.info ? Object.entries(p.info).filter(([, v]) => v).map(([k, v]) => `<span>${{ hours: '🕘', price: '💳', phone: '☎️' }[k] || 'ℹ️'} ${esc(v)}</span>`).join('') : '';
-    const cr = ph.length ? `<div class="pp-cr">Фото: ${Array.from(new Set(ph.slice(0, 3).map(x => x[1] + ' · ' + x[2]))).map(esc).join('; ')} — <a href="${YCON.page(ph[0][0])}" target="_blank" rel="noopener">Wikimedia Commons</a></div>` : '';
+    const cr = crHTML(ph);
     return `<div class="pp ${full ? 'full' : ''}">${galHTML(p, full ? 4 : 3, full)}<div class="pp-h"><span class="pp-ic" style="--lc:${L.color}">${L.icon}</span><div><b>${esc(p.name)}</b><div class="pp-s">${L.name}${p.km != null ? ` · км ${C.fmt(p.km)}` : ''}${p.off > 3 ? ` · ${C.fmt(Math.round(p.off))} км от трассы` : ''}</div></div></div>
       ${vidBadge(p)}
       ${p.must ? `<div class="pp-must">⛽ Обязательно заправиться${p.next ? `: до следующей АЗС ≈${C.fmt(p.next)} км` : ''}</div>` : (p.layer === 'fuel' && p.next ? `<div class="pp-s">До следующей АЗС ≈${C.fmt(p.next)} км</div>` : '')}
@@ -228,8 +229,8 @@
     const info = p.info ? Object.entries(p.info).filter(([, v]) => v).map(([k, v]) => `<span>${{ hours: '🕘', price: '💳', phone: '☎️' }[k] || 'ℹ️'} ${esc(v)}</span>`).join('') : '';
     const st = poiStage(p), sn = st && (state.stages.find(x => x.id === st) || {}).name;
     const near = nearPois(p, 5);
-    const cr = ph.length ? `<div class="pp-cr">Фото: ${Array.from(new Set(ph.slice(0, 4).map(x => x[1] + ' · ' + x[2]))).map(esc).join('; ')} — <a href="${YCON.page(ph[0][0])}" target="_blank" rel="noopener">Wikimedia Commons</a></div>` : '';
-    const hero = ph.length ? `<div class="mi-hero">${ph.slice(0, 5).map((x, i) => `<button type="button" class="mi-ph ${i ? '' : 'main'}" data-act="lightbox" data-id="${p.id}" data-i="${i}" aria-label="Фото ${i + 1}">${imgTag(x, i ? 330 : 960, p.name, '', true)}${x[3] ? `<em>${esc(x[3])}</em>` : ''}</button>`).join('')}</div>` : '';
+    const cr = crHTML(ph);
+    const hero = ph.length ? `<div class="mi-hero${ph.length === 1 ? ' one' : ''}">${ph.slice(0, 5).map((x, i) => `<button type="button" class="mi-ph ${i ? '' : 'main'}" data-act="lightbox" data-id="${p.id}" data-i="${i}" aria-label="Фото ${i + 1}">${imgTag(x, i ? 330 : 960, p.name, '', true)}${x[3] ? `<em>${esc(x[3])}</em>` : ''}</button>`).join('')}</div>` : '';
     return `<div class="mi-body"><div class="mi-kicker"><span class="pp-ic" style="--lc:${L.color}">${L.icon}</span><span>${esc(L.name)}</span>${p.km != null ? `<span>км ${C.fmt(p.km)}</span>` : ''}${p.off > 3 ? `<span>${C.fmt(Math.round(p.off))} км от трассы</span>` : ''}${sn ? `<button class="st-chip" data-act="goto-stage" data-id="${st}">${esc(sn.split(' (')[0])}</button>` : ''}</div>
       <h2 class="mi-title">${esc(p.name)}</h2><div class="mi-maps">${mapLinks(p.lat, p.lng, p.name)}</div>${hero}
       ${vidBadge(p)}
@@ -504,12 +505,12 @@
   function nowCard() {
     const id = placeStage(), st = state.stages.find(x => x.id === id); if (!st) return '';
     const R0 = (PK.regions || {})[id] || {}, km = hereKm(), byGps = geoFresh() && ui.geo.stage === id && !ui.stage && !ui.poi;
-    const photos = PK.points.filter(p => p.id[0] === 'c' && p.ph && p.ph.length && stageOfKm(p.km || 0) === id).sort((a, b) => a.km - b.km);
+    const photos = PK.points.filter(p => p.id[0] === 'c' && phOf(p).length && stageOfKm(p.km || 0) === id).sort((a, b) => a.km - b.km);
     const ahead = PK.points.filter(p => p.id[0] === 'c' && p.km >= km - 2 && (p.off || 0) < 60).sort((a, b) => a.km - b.km).slice(0, 4);
     const T = D.THEMES[st.theme] || D.THEMES.sea;
     return `<section class="card now-card" style="grid-area:now;--tc:${T.accent}"><div class="card-h"><div><small class="muted">${byGps ? '📍 Сейчас проезжаем (по GPS)' : ui.stage || ui.poi ? '👆 Выбранный участок' : '🧭 Следующий участок'}</small><h3>${esc(st.name)}</h3></div><div class="h-btns"><button class="btn sm ghost" data-act="checkin" title="Отметиться здесь — запись в дневник и трек">📍 Я здесь</button><button class="btn sm go" data-act="goto-map" data-id="${id}">🗺️ Карта</button></div></div>
       <div class="now-chips">${R0.tz ? `<span>🕒 ${esc(R0.tz)}</span>` : ''}${R0.road ? `<span>🛣️ ${esc(R0.road)}</span>` : ''}<span>📏 км ${C.fmt(Math.round(km))}</span>${photos.length ? `<span>📷 ${photos.length} мест с фото</span>` : ''}</div>
-      ${photos.length ? `<div class="now-strip">${photos.slice(0, 12).map(p => `<button class="ns-i" data-act="sel-poi" data-id="${p.id}" title="${esc(p.name)}">${imgTag(p.ph[0], 960, p.name)}<span>${esc(p.name)}</span></button>`).join('')}</div>` : ''}
+      ${photos.length ? `<div class="now-strip">${photos.slice(0, 12).map(p => `<button class="ns-i" data-act="sel-poi" data-id="${p.id}" title="${esc(p.name)}">${imgTag(phOf(p)[0], 960, p.name)}<span>${esc(p.name)}</span></button>`).join('')}</div>` : ''}
       ${R0.facts ? `<ul class="now-facts">${R0.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
       ${st.food ? `<p class="muted small">🍽️ ${esc(st.food)}</p>` : ''}
       ${ahead.length ? `<div class="now-ahead"><small class="muted">Впереди по трассе</small>${ahead.map(p => `<button class="na-i" data-act="sel-poi" data-id="${p.id}"><span>${(LAYERS[p.layer] || LAYERS.user).icon}</span><b>${esc(p.name)}</b><em>${p.km - km > 1 ? '+' + C.fmt(Math.round(p.km - km)) + ' км' : 'рядом'}</em></button>`).join('')}</div>` : ''}
@@ -685,7 +686,7 @@
       <div class="h-btns"><button class="btn sm ${s.done ? '' : 'ghost'}" data-act="toggle-stage" data-id="${s.id}">${s.done ? '✓ Пройден' : 'Отметить пройденным'}</button><button class="btn sm ghost" data-act="edit-stage" data-id="${s.id}">✎</button></div></div>
       <p>${esc(s.desc)}</p>${s.food ? `<div class="food">🍽️ <b>Попробовать:</b> ${esc(s.food)}</div>` : ''}${s.notes ? `<div class="note">📝 ${esc(s.notes)}</div>` : ''}${s.date ? `<div class="muted small">📅 ${dlong(s.date)}</div>` : ''}
       ${(() => { const R0 = (PK.regions || {})[s.id]; return R0 ? `<div class="now-chips">${R0.tz ? `<span>🕒 ${esc(R0.tz)}</span>` : ''}${R0.road ? `<span>🛣️ ${esc(R0.road)}</span>` : ''}</div><ul class="now-facts">${R0.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''; })()}
-      ${(() => { const ph = P.filter(p => p.pk && p.ph && p.ph.length); return ph.length ? `<div class="now-strip">${ph.map(p => `<button class="ns-i" data-act="lightbox" data-id="${p.id}" data-i="0">${imgTag(p.ph[0], 330, p.name)}<span>${esc(p.name)}</span></button>`).join('')}</div>` : ''; })()}
+      ${(() => { const ph = P.filter(p => phOf(p).length); return ph.length ? `<div class="now-strip">${ph.slice(0, 14).map(p => `<button class="ns-i" data-act="lightbox" data-id="${p.id}" data-i="0">${imgTag(phOf(p)[0], 330, p.name)}<span>${esc(p.name)}</span></button>`).join('')}</div>` : ''; })()}
       ${(() => { const sp = spends().filter(x => spendStage(x) === s.id); if (!sp.length) return `<div class="st-sp muted small">💸 Трат на этом этапе пока нет — добавьте их кнопкой «＋», этап подставится по GPS.</div>`; return `<div class="st-sp"><div class="card-h"><h4>💸 Траты этапа: ${rub(sp.reduce((a, x) => a + x.rub, 0))} · ${sp.length}</h4><button class="btn sm ghost" data-act="flt" data-id="st:${s.id}">Все →</button></div>${sp.slice(0, 5).map(x => `<div class="sp-row" data-act="${x.geo ? 'exp-map' : 'edit-' + x.src}" data-id="${x.id}"><span>${catById(x.cat).icon}</span><b>${esc(String(x.desc || catById(x.cat).name).replace(/^\[демо\]\s*/, ''))}</b><em>${rub(x.rub)}</em></div>`).join('')}</div>`; })()}
       <div class="btns"><button class="btn sm ghost" data-act="dl-stage" data-id="${s.id}">⬇ Фото этапа офлайн</button></div>
       ${selP && poiStage(selP) === s.id ? `<div class="inset" id="poi-inset">${poiHTML(selP, true)}</div>` : ''}
@@ -827,7 +828,7 @@
     Object.entries(groups).forEach(([k, arr]) => { const LY = LAYERS[k] || LAYERS.user;
       const grp = L.markerClusterGroup ? L.markerClusterGroup({ maxClusterRadius: 46, disableClusteringAtZoom: 12, showCoverageOnHover: false, spiderfyOnMaxZoom: true, zoomToBoundsOnClick: true, chunkedLoading: true,
         iconCreateFunction: (c) => L.divIcon({ className: '', html: `<div class="mk-cl" style="--lc:${LY.color}"><span>${LY.icon}</span><b>${c.getChildCount()}</b></div>`, iconSize: [44, 44], iconAnchor: [22, 22] }) }) : L.layerGroup();
-      arr.forEach(p => { const ph = p.pk && p.ph && p.ph.length; const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: 'mk-hit', html: `<div class="mk-poi ${p.visited ? 'v' : ''} ${ui.poi === p.id ? 'sel' : ''} ${p.must ? 'must' : ''} ${ph ? 'ph' : ''}" style="--lc:${LY.color}">${LY.icon}</div>`, iconSize: [40, 40], iconAnchor: [20, 20] }), title: p.name, keyboard: false, riseOnHover: true });
+      arr.forEach(p => { const ph = phOf(p).length; const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: 'mk-hit', html: `<div class="mk-poi ${p.visited ? 'v' : ''} ${ui.poi === p.id ? 'sel' : ''} ${p.must ? 'must' : ''} ${ph ? 'ph' : ''}" style="--lc:${LY.color}">${LY.icon}</div>`, iconSize: [40, 40], iconAnchor: [20, 20] }), title: p.name, keyboard: false, riseOnHover: true });
         m.on('click', () => { ui.poi = p.id; mapSelKey = selKey(); openMapInfo(p); applyTheme(); }); grp.addLayer(m); });
       poiLayers[k] = grp; if (layerOn(k)) grp.addTo(map); });
   }
@@ -946,7 +947,7 @@
       <p class="muted small">${sync.last ? 'Последняя синхронизация: ' + ago(sync.last) + '.' : 'Ещё не синхронизировали.'}${sync.bytes ? ' В облаке ≈' + Math.round(sync.bytes / 1024) + ' КБ.' : ''} Трек пишется, только пока открыто приложение. Точек: ${live(state.track).length}.</p>
       <label class="sw-row"><input type="checkbox" data-sync-track ${sync.track ? 'checked' : ''}> <span>Записывать трек (точка каждый ≈1 км), пока приложение открыто</span></label></section>
       <section class="grid two"><div class="card" id="content"><h3>🖼️ Фото и офлайн</h3>
-      <p class="muted small">Приложение лёгкое: фото мест (${PK.points.filter(p => p.ph && p.ph.length).length} точек, ${PK.points.reduce((a, p) => a + (p.ph || []).length, 0)} фото + ${Object.keys(PK.extra || {}).length} точек из видео) подгружаются из интернета при открытии и запоминаются. Перед глухими участками скачайте их заранее.</p>
+      <p class="muted small">Приложение лёгкое: фото мест (${Object.values((window.Y2GIS || {}).items || {}).filter(g => g.ph && g.ph.length).length} точек с фото из 2ГИС, остальные — без фото подгружаются из интернета при открытии и запоминаются. Перед глухими участками скачайте их заранее.</p>
       <div class="btns"><button class="btn" data-act="dl-all">⬇ Скачать все фото маршрута</button><button class="btn sm ghost" data-act="dl-stage" data-id="${placeStage()}">⬇ Только текущий участок</button><button class="btn sm ghost" data-act="cache-clear">🗑 Очистить кэш фото</button></div>
       <p class="muted small" id="cache-st">Кэш: считаю…</p>
       <details><summary class="small">Адрес зеркала фото</summary><label class="fld">Своё зеркало (необязательно)<input data-cbase placeholder="${esc(YCON ? YCON.MIR : '')}" value="${esc(localStorage.getItem('yaris-content-base') || '')}"></label>
@@ -1174,7 +1175,7 @@
     const p = poiById(pid) || PK.points.find(x => x.id === pid); const ph = phOf(p); if (!ph.length) return; i = (+i || 0) % ph.length;
     let el = $('#lightbox'); if (!el) { el = document.createElement('div'); el.id = 'lightbox'; } const host = document.fullscreenElement || document.webkitFullscreenElement || document.body; if (el.parentNode !== host) host.appendChild(el);
     const x = ph[i], big = YCON.url(x[0], 960, x[4]);
-    el.innerHTML = `<div class="lb-bg" data-lb="x"></div><figure><img src="${esc(big)}" alt="${esc(p.name)}" data-f="${esc(x[0])}" data-w="960"${x[4] ? ` data-ow="${x[4]}"` : ''} loading="eager"><figcaption><b>${esc(p.name)}</b>${x[3] ? ` <em>· ${esc(x[3])}</em>` : ''}<small>Фото: ${esc(x[1])} · ${esc(x[2])} · <a href="${YCON.page(x[0])}" target="_blank" rel="noopener">Commons ↗</a></small></figcaption></figure>
+    el.innerHTML = `<div class="lb-bg" data-lb="x"></div><figure><img src="${esc(big)}" alt="${esc(p.name)}" data-f="${esc(x[0])}" data-w="960"${x[4] ? ` data-ow="${x[4]}"` : ''} loading="eager"><figcaption><b>${esc(p.name)}</b>${x[3] ? ` <em>· ${esc(x[3])}</em>` : ''}<small>${YCON.is2g(x[0]) ? `фото: <a href="${esc(YCON.credit(x).u)}" target="_blank" rel="noopener">2ГИС ↗</a>` : `Фото: ${esc(x[1])} · ${esc(x[2])} · <a href="${esc(YCON.page(x[0]))}" target="_blank" rel="noopener">Commons ↗</a>`}</small></figcaption></figure>
       ${ph.length > 1 ? `<button class="lb-n lb-p" data-lb="p" aria-label="Назад">‹</button><button class="lb-n lb-nx" data-lb="n" aria-label="Вперёд">›</button><div class="lb-dots">${ph.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>` : ''}<button class="lb-x" data-lb="x" aria-label="Закрыть">✕</button>
       <button class="btn sm go lb-map" data-lb="m">🗺️ На карте</button>`;
     el.classList.add('open'); el.dataset.pid = pid; el.dataset.i = i; YCON.fix(el); YCON.keep(YCON.rawUrl(x[0], 960, x[4]));
@@ -1371,7 +1372,7 @@
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || reloaded) return; if ($('#sheet.open')) { toast('Доступно обновление — оно применится при следующем открытии'); return; } reloaded = true; sessionStorage.setItem('yaris-updated', '1'); location.reload(); });
   }
 
-  window.YarisApp = { get state() { return state; }, get map() { return map; }, render, fuelStats, totals, merge, loadDemo, showPoiOnMap };
+  window.YarisApp = { get state() { return state; }, get map() { return map; }, render, fuelStats, totals, merge, loadDemo, showPoiOnMap, allPois };
   tick(); setInterval(tick, 15000);
   const onScroll = () => { document.body.classList.toggle('scrolled', window.scrollY > 40); }; window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
   // лёгкий параллакс фото и машины от курсора (только мышь)

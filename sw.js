@@ -1,6 +1,6 @@
 /* Yaris Trip service worker: оболочка — cache-first, тайлы/шрифты — stale-while-revalidate */
-const V = 'yaris-v6-ad29809370';
-const SHELL = ['./', './index.html', './styles.css', './data.js', './road.js', './photos.js', './data/pois.js', './vendor/leaflet.markercluster.js', './vendor/markercluster.css', './charts.js', './data/pack.js', './sound.js', './content.js', './cloud.js', './data/poi-media.js', './app.js', './vendor/leaflet.js', './vendor/leaflet.css', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
+const V = 'yaris-v6-9cee73a24c';
+const SHELL = ['./', './index.html', './styles.css', './data.js', './road.js', './photos.js', './data/pois.js', './vendor/leaflet.markercluster.js', './vendor/markercluster.css', './charts.js', './data/pack.js', './data/photos2gis.js', './sound.js', './content.js', './cloud.js', './data/poi-media.js', './app.js', './vendor/leaflet.js', './vendor/leaflet.css', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
   './fonts/caveat-cyrillic.woff2', './fonts/fonts.css', './fonts/manrope-cyrillic.woff2', './fonts/manrope-latin.woff2', './fonts/unbounded-cyrillic.woff2', './fonts/unbounded-latin.woff2',
   './img/car.webp', './img/sc-baikal-w.webp', './img/sc-baikal.webp', './img/sc-biro.webp', './img/sc-blag.webp', './img/sc-brn.webp', './img/sc-chita.webp', './img/sc-irk.webp', './img/sc-kem.webp', './img/sc-khab.webp', './img/sc-kras.webp', './img/sc-uude.webp', './img/sc-vlad-n.webp', './img/sc-vlad.webp'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
