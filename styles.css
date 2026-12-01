@@ -908,3 +908,9 @@ html[data-theme=dark] .pp-vid{color:#d7c6ff;background:color-mix(in srgb,#7d5bd0
 
 .mi-hero.one{grid-template-columns:1fr}.mi-hero.one .mi-ph.main{grid-row:auto;min-height:0;aspect-ratio:16/10}.gal.one{grid-template-columns:1fr}.gal.one .gal-i{aspect-ratio:16/10}.gal.big.one .gal-i:first-child{grid-row:auto;min-height:0}
 @media (max-width:699px){.mi-hero.one .mi-ph.main{grid-column:auto}}
+
+.inst-how{display:flex;flex-direction:column;gap:8px;margin:8px 0 12px}
+.inst-row{padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:13.5px;line-height:1.45;color:var(--muted);background:var(--bg2)}
+.inst-row b{display:block;color:var(--text);font-size:13.5px;margin-bottom:2px}
+.inst-row.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--card-solid));color:var(--text);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent)}
+.inst-row.on b{color:var(--accent)}

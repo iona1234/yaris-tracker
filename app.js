@@ -23,10 +23,21 @@
   sync.provider = 'textdb';
   delete sync.repo; delete sync.file; delete sync.sha; delete sync.trip;
   try { localStorage.removeItem('yaris-gh-pat'); } catch (e) { }
-  const DEF_PASS = '128500', PKEY = 'yaris-pass-hash';
+  const PKEY = 'yaris-pass-hash';
+  // хеш пароля по умолчанию (SHA-256); сам пароль в коде не хранится
+  const DEF_PASS_HASH = 'c9de0fbb09b791669b0f0beb842f398d4f127a15a300c4bb09de33130069e08e';
   const tripPass = () => sessionStorage.getItem('yaris-pass') || '';
-  async function passHash(p) { return (YCLOUD && YCLOUD.sha256hex) ? YCLOUD.sha256hex(p) : p; }
-  async function passMatches(p) { const h = localStorage.getItem(PKEY); if (!h) return p === DEF_PASS; return (await passHash(p)) === h; }
+  async function passHash(p) {
+    if (YCLOUD && YCLOUD.sha256hex) return YCLOUD.sha256hex(p);
+    if (!(window.crypto && crypto.subtle)) throw new Error('браузер не умеет проверять пароль');
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(p));
+    return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
+  }
+  async function passMatches(p) {
+    if (!p) return false;
+    try { return (await passHash(p)) === (localStorage.getItem(PKEY) || DEF_PASS_HASH); }
+    catch (e) { toast('Не удалось проверить пароль (' + e.message + ')'); return false; }
+  }
   let cache = safeJSON(localStorage.getItem(CKEY)) || {};
   function safeJSON(s) { try { return JSON.parse(s); } catch (e) { return null; } }
   const seedMeta = (o) => Object.assign({ createdAt: 0, updatedAt: 0, by: 'seed' }, o);
@@ -937,7 +948,7 @@
       <p class="muted small" id="rates-st">Курс ЦБ: ${cache.ratesAt ? 'обновлён ' + ago(cache.ratesAt) : 'ещё не обновляли с сайта ЦБ (можно ввести вручную)'}.</p>
       <div class="btns"><button class="btn go" data-act="rates-cbr">💱 Обновить курс ЦБ</button><button class="btn sm ghost" data-act="recalc">Пересчитать записи по курсу</button></div></div></section>
             <section class="card" id="gate-set"><div class="card-h"><h3>🔐 Пароль входа</h3></div>
-      <p class="muted small">По умолчанию пароль <b>128500</b>. Он проверяется в приложении, это не настоящая серверная защита: знающий человек может обойти экран. Этот же пароль связывает телефоны: оба видят одну поездку, коды и ключи копировать не нужно.</p>
+      <p class="muted small">Пароль проверяется в приложении, это не настоящая серверная защита: знающий человек может обойти экран. Этот же пароль связывает телефоны: оба видят одну поездку, коды и ключи копировать не нужно.</p>
       <label class="fld">Новый пароль<input type="password" id="pass-new" autocomplete="new-password" placeholder="оставьте пустым, чтобы не менять"></label>
       <label class="fld">Ещё раз<input type="password" id="pass-new2" autocomplete="new-password"></label>
       <div class="btns"><button type="button" class="btn" data-act="pass-change">Сменить пароль</button></div></section>
@@ -1382,29 +1393,49 @@
   let bip = null;
   const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const iosHint = () => /CriOS|FxiOS|EdgiOS|YaBrowser/.test(navigator.userAgent) ? 'Откройте эту ссылку в <b>Safari</b>, затем «Поделиться» <b>⬆︎</b> → <b>«На экран „Домой“»</b>.' : 'Нажмите «Поделиться» <b>⬆︎</b> внизу Safari → <b>«На экран „Домой“»</b>.';
+  const instPlat = () => {
+    const ua = navigator.userAgent || '';
+    if (isIOS()) return /CriOS|FxiOS|EdgiOS|YaBrowser/.test(ua) ? 'ios-other' : 'ios';
+    if (/Android/i.test(ua)) return 'android';
+    if (/Edg\//.test(ua)) return 'edge';
+    if (/Chrome\//.test(ua) && !/Edg\//.test(ua)) return 'chrome';
+    if (/Firefox\//.test(ua)) return 'firefox';
+    if (/Safari\//.test(ua) && !/Chrome/.test(ua)) return 'safari-mac';
+    return 'desktop';
+  };
+  const instHow = () => {
+    const plat = instPlat();
+    const row = (k, title, body) => `<div class="inst-row${k.includes(plat) || (k === 'desk' && ['chrome', 'edge', 'desktop', 'safari-mac', 'firefox'].includes(plat)) ? ' on' : ''}"><b>${title}</b> ${body}</div>`;
+    return `<p class="muted small">Это тот же сайт: после добавления на экран он открывается со своим значком и работает без интернета.</p>
+      <div class="inst-how" data-plat="${plat}">
+        ${row('android', 'Телефон Android (Chrome)', 'откройте меню браузера (три точки в правом верхнем углу) и выберите «Добавить на главный экран» или «Установить приложение».')}
+        ${row('ios ios-other', 'iPhone и iPad (Safari)', plat === 'ios-other' ? 'сначала откройте ссылку в <b>Safari</b>, затем «Поделиться» <b>⬆︎</b> → «На экран „Домой“».' : 'кнопка «Поделиться» <b>⬆︎</b> → «На экран „Домой“».')}
+        ${row('desk', 'Компьютер (Chrome или Edge)', 'значок установки в адресной строке (справа от адреса) или добавьте страницу в закладки.')}
+      </div>`;
+  };
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); bip = e; installBanner(false); if (ui.tab === 'settings') render(); });
   window.addEventListener('appinstalled', () => { bip = null; const b = $('#inst'); if (b) b.remove(); toast('📲 Приложение установлено — ищите значок на экране'); });
   function installBanner(force) {
     if (standalone() || !location.protocol.startsWith('http') || $('#inst')) return; if (!force && localStorage.getItem('yaris-inst-hide')) return; if (!bip && !isIOS()) return;
     const b = document.createElement('div'); b.id = 'inst'; b.className = 'inst-b';
-    b.innerHTML = `<img src="icon-192.png" alt=""><div><b>Yaris Cross на экран телефона</b><small>${bip ? 'Откроется как приложение и будет работать без интернета.' : iosHint()}</small></div>${bip ? '<button class="btn go sm" data-act="install">Установить приложение</button>' : ''}<button class="ib" data-act="inst-hide" aria-label="Скрыть">✕</button>`;
+    const hint = bip ? 'Это тот же сайт: откроется со своим значком и будет работать без интернета.' : (instPlat() === 'ios-other' ? 'Откройте ссылку в Safari, затем «Поделиться» ⬆︎ → «На экран „Домой“».' : 'В Safari: «Поделиться» ⬆︎ → «На экран „Домой“».');
+    b.innerHTML = `<img src="icon-192.png" alt=""><div><b>Yaris Cross на экран</b><small>${hint}</small></div>${bip ? '<button class="btn go sm" data-act="install">Установить</button>' : ''}<button class="ib" data-act="inst-hide" aria-label="Скрыть">✕</button>`;
     document.body.appendChild(b); requestAnimationFrame(() => b.classList.add('on')); }
   async function doInstall() {
-    if (bip) { bip.prompt(); try { const r = await bip.userChoice; if (r.outcome === 'accepted') { const b = $('#inst'); if (b) b.remove(); } } catch (e) { } bip = null; return; }
-    if (isIOS()) { installBanner(true); toast('Safari: «Поделиться» → «На экран „Домой“»'); return; }
-    toast(location.protocol.startsWith('http') ? 'Меню браузера ⋮ → «Установить приложение» / «Добавить на главный экран»' : 'Откройте приложение по ссылке ' + ((YCON && YCON.SITE) || '') + ' — там его можно установить');
+    if (!bip) { const el = $('#install'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    bip.prompt(); try { const r = await bip.userChoice; if (r.outcome === 'accepted') { const b = $('#inst'); if (b) b.remove(); } } catch (e) { } bip = null;
   }
   function installCard() {
     const site = (YCON && YCON.SITE) || '', http = location.protocol.startsWith('http'), same = http && site && location.href.startsWith(site);
     const f = (n) => same ? n : site + n;
-    return `<div class="card" id="install"><h3>📲 Установка и файлы</h3>
-      ${standalone() ? '<p class="small"><b>✓ Приложение установлено.</b> Обновления приходят сами при открытии с интернетом.</p>' : `<p class="muted small">Одна ссылка — и приложение на телефоне: <a href="${esc(site)}" target="_blank" rel="noopener">${esc(site.replace(/^https:\/\//, ''))}</a>. После установки работает без интернета и обновляется само.</p>
-      <div class="btns">${bip ? '<button class="btn go" data-act="install">📲 Установить приложение</button>' : isIOS() ? `<p class="small">${iosHint()}</p>` : '<button class="btn go" data-act="install">📲 Как установить</button>'}<button class="btn sm ghost" data-act="share-app">🔗 Поделиться ссылкой</button></div>`}
+    return `<div class="card" id="install"><h3>📲 Как добавить на экран</h3>
+      ${standalone() ? '<p class="small"><b>✓ Уже открыто как приложение.</b> Обновления приходят сами, когда есть интернет.</p>' : instHow() + `
+      <div class="btns">${bip ? '<button class="btn go" data-act="install">📲 Установить</button>' : ''}<button class="btn sm ghost" data-act="share-app">🔗 Поделиться ссылкой</button></div>`}
       <p class="muted small">Или скачать один файл и открывать его без сайта:</p>
-      <div class="btns"><a class="btn sm" href="${esc(f('yaris-tracker.html'))}" download="yaris-tracker.html">⬇ Лёгкий файл (≈0,9 МБ)</a><a class="btn sm ghost" href="${esc(f('yaris-tracker-offline-full.html'))}" download="yaris-tracker-offline-full.html">⬇ Полный офлайн (≈8 МБ)</a></div>
-      <p class="muted small">Данные хранятся в том браузере/приложении, где вы их вводите. Чтобы перенести — облако или экспорт JSON.</p></div>`;
+      <div class="btns"><a class="btn sm" href="${esc(f('yaris-tracker.html'))}" download="yaris-tracker.html">⬇ Лёгкий файл (≈1 МБ)</a><a class="btn sm ghost" href="${esc(f('yaris-tracker-offline-full.html'))}" download="yaris-tracker-offline-full.html">⬇ Полный офлайн (≈11 МБ)</a></div>
+      <p class="muted small">Данные хранятся в том браузере или значке, где вы их вводите. Чтобы перенести — облако или экспорт JSON.</p></div>`;
   }
+
   async function updateRates(manual) {
     if (!navigator.onLine) { if (manual) toast('Нет интернета — курс не обновлён'); return; }
     try { const r = await fetch('https://www.cbr-xml-daily.ru/daily_json.js'); const j = await r.json();
