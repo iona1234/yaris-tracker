@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1426">
+<meta name="description" content="Учёт покупки Toyota Yaris Cross с аукциона Японии и перегона Владивосток → Барнаул">
+<title>Yaris Cross — путешествие и импорт</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/markercluster.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="topbar" class="topbar">
+  <div class="tb-in">
+    <button class="brand" data-tab="overview" aria-label="Главная">
+      <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="lg-a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#22c55e"/></linearGradient></defs><rect x="1" y="1" width="46" height="46" rx="14" fill="url(#lg-a)"/><path d="M6 36 L17 20 L23 28 L30 16 L42 36 Z" fill="#fff" opacity=".95"/><path d="M27 21 L30 16 L33 21 L31 20 L30 22 L29 20 Z" fill="#0b1426" opacity=".35"/><circle cx="36" cy="12" r="3.2" fill="#fff"/><path d="M6 39 Q24 33 42 39" stroke="#fff" stroke-width="2" fill="none" opacity=".7"/></svg>
+      <span class="brand-t"><b>Yaris Cross</b><small><span id="sync-dot" class="sync-dot off"></span>Путешествие и импорт</small></span>
+    </button>
+    <nav id="nav" class="nav" aria-label="Разделы"></nav>
+    <div class="tb-r">
+      <div id="clock" class="clock" aria-live="off"></div>
+      <button class="icon-b snd" data-act="sound-toggle" aria-label="Звуки" title="Звуки">🔊</button>
+      <button class="icon-b" data-act="theme-toggle" aria-label="Светлая или тёмная тема" title="Светлая / тёмная тема"><svg viewBox="0 0 24 24" class="ic"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="currentColor"/></svg></button>
+      <button class="icon-b" data-tab="settings" aria-label="Настройки" title="Настройки"><svg viewBox="0 0 24 24" class="ic" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    </div>
+  </div>
+  <div id="actbar" class="actbar" role="toolbar" aria-label="Быстрые действия">
+    <button class="act-main" data-act="add-exp" title="Добавить трату (клавиша N)"><b>＋</b> Трата</button>
+    <button class="act-b" data-act="add-fuel" title="Записать заправку">⛽ <span>Заправка</span></button>
+    <button id="gps-b" class="act-b gps" data-act="gps" title="Определить место по GPS">📍 <span>Где я</span></button>
+    <button class="act-b ci" data-act="checkin" title="Отметиться: точка в трек и дневник">📌 <span>Я здесь</span></button>
+  </div>
+</header>
+<div class="shell">
+  <section id="hero" class="hero" aria-label="Панорама маршрута">
+    <div class="scene"><div id="scene-a" class="scene-l"></div><div id="scene-b" class="scene-l"></div><div class="scene-fade"></div></div>
+    <div class="hero-in">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="eb-dot"></span><span id="place-name"></span></div>
+        <h1 id="hero-title">Toyota Yaris Cross</h1>
+        <div id="hero-sub" class="hero-sub"></div>
+        <div class="slogan"><svg viewBox="0 0 24 24" class="compass" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.5 8.5l-2 5-5 2 2-5z" fill="currentColor"/></svg><span>Вперёд к новым горизонтам!</span></div>
+        <div id="spec-chips" class="spec-chips"></div>
+      </div>
+      <div id="car" class="car"></div>
+      <div id="hero-budget" class="hero-budget glass"></div>
+    </div>
+    <div id="photo-cap" class="photo-cap"></div>
+  </section>
+  <main id="view" class="view"></main>
+</div>
+<div id="sheet" class="sheet"></div>
+<div id="toast" class="toast" role="status"></div>
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/leaflet.markercluster.js"></script>
+<script src="data.js"></script>
+<script src="data/pois.js"></script>
+<script src="road.js"></script>
+<script src="photos.js"></script>
+<script src="charts.js"></script>
+<script src="data/pack.js"></script>
+<script src="sound.js"></script>
+<script src="content.js"></script>
+<script src="cloud.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
