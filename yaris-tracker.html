@@ -1509,6 +1509,11 @@ body > .map-info.sheet{position:fixed;left:8px;right:8px;bottom:calc(var(--nav-h
 
 .mi-maps{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .fld>span{display:block;margin-bottom:6px;line-height:1.4}
+
+.map-info.panel{overflow:hidden;min-height:0;max-height:calc(100% - 24px)}
+.map-info.panel .mi-x{position:absolute;top:8px;right:8px;margin:0;z-index:4}
+.map-info.panel .mi-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:24px}
+.map-info .pp-what,.map-info .pp-tip{overflow:visible;display:block;-webkit-line-clamp:unset}
 </style>
 </head>
 <body>
@@ -2424,8 +2429,17 @@ window.YPACK={"v":4,"built":"2026-12-01","img":"https://upload.wikimedia.org/wik
     return poiCache;
   }
   const poiById = (id) => allPois().find(p => p.id === id);
-  function stageOfKm(km) { const sk = stageKms(); for (let i = 1; i < sk.length; i++) if (km <= sk[i].km) return sk[i].s.id; return sk[sk.length - 1].s.id; }
-  const poiStage = (p) => p.stage || stageOfKm(p.km || 0);
+  function stageOfKm(km) { const sk = stageKms(); if (!sk.length) return null; const x = +km; if (!isFinite(x)) return sk[0].s.id; for (let i = 0; i < sk.length - 1; i++) if (x < sk[i + 1].km) return sk[i].s.id; return sk[sk.length - 1].s.id; }
+  const poiStage = (p) => {
+    const sk = stageKms();
+    if (isFinite(p.lat) && isFinite(p.lng) && sk.length) {
+      let best = null, bd = 40;
+      sk.forEach(x => { const d = hav(p.lat, p.lng, x.s.lat, x.s.lng); if (d < bd) { bd = d; best = x; } });
+      if (best) return best.s.id;
+    }
+    if (p.km != null && isFinite(p.km)) return stageOfKm(p.km);
+    return p.stage || (sk[0] && sk[0].s.id);
+  };
   const layerOn = (k) => !cache.layers || cache.layers[k] !== false;
   const srcLinks = (p) => (p.src || []).map(i => (p.pk ? PK.sources : PDB.sources)[i]).filter(Boolean).map(x => { const u = p.osm && /openstreetmap\.org\/$/.test(x.u) ? `https://www.openstreetmap.org/${{ n: 'node', w: 'way', r: 'relation' }[p.osm[0]]}/${p.osm.slice(1)}` : x.u; return `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(x.n)}</a>`; }).join(', ');
   const phOf = (p) => (YCON ? YCON.photos(p) : []);
@@ -2846,13 +2860,13 @@ window.YPACK={"v":4,"built":"2026-12-01","img":"https://upload.wikimedia.org/wik
     return allPois().filter(p => isFinite(p.lat) && (p.pk || p.must || p.layer === 'sleep' || p.layer === 'user')).sort((a, b) => (a.km == null ? 1e9 : a.km) - (b.km == null ? 1e9 : b.km));
   }
   function routeListHTML() {
-    const st = stagesSorted(), here = geoFresh() ? ui.geo : null, keys = keyPois();
+    const st = stagesSorted(), sk = stageKms(), here = geoFresh() ? ui.geo : null, keys = keyPois();
     let n = 0;
     const rows = st.map((s, i) => {
       const pts = keys.filter(p => poiStage(p) === s.id);
       const on = (here && here.stage === s.id) || ui.stage === s.id;
       return `<li class="rr-st ${s.done ? 'done' : ''} ${on ? 'on' : ''} ${ui.stage === s.id ? 'sel' : ''}" data-act="sel-stage" data-id="${s.id}" style="--tc:${D.THEMES[s.theme].accent}">
-        <button class="rr-sh" data-act="sel-stage" data-id="${s.id}"><span class="rr-n">${s.done ? '✓' : (i + 1)}</span><span class="rr-t"><b>${esc(s.name)}</b><small>${i ? 'км ' + C.fmt(s.km) : 'старт'}${here && here.stage === s.id ? ' · вы здесь' : ''}</small></span></button>
+        <button class="rr-sh" data-act="sel-stage" data-id="${s.id}"><span class="rr-n">${s.done ? '✓' : (i + 1)}</span><span class="rr-t"><b>${esc(s.name)}</b><small>${(() => { const a = sk[i].km, last = !sk[i + 1]; if (last) return (i ? 'финиш · ' : '') + 'км ' + C.fmt(a); return (i ? '' : 'старт · ') + 'км ' + C.fmt(a) + '–' + C.fmt(sk[i + 1].km); })()}${here && here.stage === s.id ? ' · вы здесь' : ''}</small></span></button>
         ${pts.length ? `<ol class="rr-pts">${pts.map(p => { n++; const L = LAYERS[p.layer] || LAYERS.user; return `<li class="${ui.poi === p.id ? 'sel' : ''} ${p.visited ? 'vis' : ''}" data-act="list-poi" data-id="${p.id}"><i>${L.icon}</i><span><b><em>${n}</em> ${esc(p.name)}</b><small>${p.km != null ? 'км ' + C.fmt(p.km) : L.name}${p.must ? ' · заправка' : ''}</small></span></li>`; }).join('')}</ol>` : ''}</li>`;
     }).join('');
     return `<aside id="route-rail" class="route-rail ${ui.listOpen ? 'open' : ''}" aria-label="Список точек маршрута"><div class="rr-h"><div><h3>Точки маршрута</h3><small class="muted">${n} мест по порядку · ${st.length} этапов</small></div><button class="ib" data-act="list-close" aria-label="Скрыть список">✕</button></div>

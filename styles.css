@@ -819,3 +819,8 @@ body > .map-info.sheet{position:fixed;left:8px;right:8px;bottom:calc(var(--nav-h
 
 .mi-maps{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .fld>span{display:block;margin-bottom:6px;line-height:1.4}
+
+.map-info.panel{overflow:hidden;min-height:0;max-height:calc(100% - 24px)}
+.map-info.panel .mi-x{position:absolute;top:8px;right:8px;margin:0;z-index:4}
+.map-info.panel .mi-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:24px}
+.map-info .pp-what,.map-info .pp-tip{overflow:visible;display:block;-webkit-line-clamp:unset}
