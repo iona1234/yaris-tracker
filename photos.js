@@ -80,12 +80,6 @@ window.YPH = {
    "stage": "kem",
    "file": "The Tom river in Tomskaya Pisanitsa.jpg"
   },
-  "sc-nsk": {
-   "src": "img/sc-nsk.webp",
-   "label": "Новосибирск · Обь, метромост",
-   "stage": "nsk",
-   "file": "Novosibirsk Metro Bridge (May 2025).jpg"
-  },
   "sc-brn": {
    "src": "img/sc-brn.webp",
    "label": "Барнаул · Обь",
@@ -210,15 +204,6 @@ window.YPH = {
    "lic": "Public domain",
    "licUrl": "",
    "url": "https://commons.wikimedia.org/wiki/File:The_Tom_river_in_Tomskaya_Pisanitsa.jpg"
-  },
-  {
-   "id": "sc-nsk",
-   "label": "Новосибирск · Обь, метромост",
-   "title": "Novosibirsk Metro Bridge (May 2025).jpg",
-   "author": "Vyacheslav Bukharov",
-   "lic": "CC BY-SA 4.0",
-   "licUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-   "url": "https://commons.wikimedia.org/wiki/File:Novosibirsk_Metro_Bridge_(May_2025).jpg"
   },
   {
    "id": "sc-brn",

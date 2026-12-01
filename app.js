@@ -19,12 +19,12 @@
   const live = (a) => a.filter(x => !x.deleted);
 
   // ---------- состояние ----------
-  let sync = Object.assign({ provider: 'github', repo: (window.YCLOUD && YCLOUD.DEF_REPO) || 'iona1234/yaris-tracker-data', file: 'trip.json', device: 'Мой телефон', auto: true, last: 0, error: '', track: false, bytes: 0, sha: '' }, safeJSON(localStorage.getItem(SKEY)) || {});
-  sync.provider = 'github';
-  const DEF_PASS = '128500', PKEY = 'yaris-pass-hash', PATKEY = 'yaris-gh-pat';
+  let sync = Object.assign({ provider: 'textdb', device: 'Мой телефон', auto: true, last: 0, error: '', track: false, bytes: 0 }, safeJSON(localStorage.getItem(SKEY)) || {});
+  sync.provider = 'textdb';
+  delete sync.repo; delete sync.file; delete sync.sha; delete sync.trip;
+  try { localStorage.removeItem('yaris-gh-pat'); } catch (e) { }
+  const DEF_PASS = '128500', PKEY = 'yaris-pass-hash';
   const tripPass = () => sessionStorage.getItem('yaris-pass') || '';
-  const patGet = () => localStorage.getItem(PATKEY) || '';
-  const patSet = (v) => { v = (v || '').trim(); if (v) localStorage.setItem(PATKEY, v); else localStorage.removeItem(PATKEY); };
   async function passHash(p) { return (YCLOUD && YCLOUD.sha256hex) ? YCLOUD.sha256hex(p) : p; }
   async function passMatches(p) { const h = localStorage.getItem(PKEY); if (!h) return p === DEF_PASS; return (await passHash(p)) === h; }
   let cache = safeJSON(localStorage.getItem(CKEY)) || {};
@@ -32,7 +32,7 @@
   const seedMeta = (o) => Object.assign({ createdAt: 0, updatedAt: 0, by: 'seed' }, o);
   function freshState() {
     return {
-      schema: 3,
+      schema: 4,
       settings: seedMeta({ id: 'settings', budget: 2000000, rates: Object.assign({}, D.RATES), themeMode: 'auto', placeTheme: true, place: '', fxFee: 2, demoDone: [],
         car: { name: 'Toyota Yaris Cross', grade: 'Z Adventure', fuel: 'Гибрид', drive: 'Передний (2WD)', year: 2024, month: 3, chassis: 'MXPJ10', lot: '', auction: '', score: '', vin: '', odo: 0, color: '2TB', options: 'Advanced Park, панорамная камера, мониторинг слепых зон' } }),
       categories: D.CATEGORIES.map(c => seedMeta(Object.assign({}, c))),
@@ -45,9 +45,19 @@
   const KIND2LAYER = { fuel: 'fuel', food: 'food', hotel: 'sleep', view: 'view', nature: 'view', culture: 'sight', museum: 'sight', fun: 'sight', other: 'user' };
   const COLL = ['categories', 'expenses', 'fuel', 'service', 'stages', 'pois', 'reminders', 'track', 'diary'];
   let state = normalize(safeJSON(localStorage.getItem(KEY)));
+  function dropNsk(s) {
+    const legacy = new Set(['nsk']);
+    const nearNsk = (lat, lng) => { const dlat = (lat - 55.03) * 111, dlng = (lng - 82.92) * 111 * Math.cos(55.03 * Math.PI / 180); return Math.hypot(dlat, dlng) < 50; };
+    s.stages = (s.stages || []).filter(x => x.id !== 'nsk' && x.name !== 'Новосибирск');
+    ['expenses', 'fuel', 'diary', 'pois', 'track'].forEach(k => {
+      (s[k] || []).forEach(x => { if (x.stage === 'nsk') x.stage = 'kem'; });
+    });
+    s.pois = (s.pois || []).filter(x => !(x.lat && x.lng && nearNsk(+x.lat, +x.lng) && (x.by === 'seed' || !x.updatedAt)));
+    return s;
+  }
   function normalize(s) {
     const f = freshState();
-    if (!s || (s.schema !== 2 && s.schema !== 3)) return f;
+    if (!s || (s.schema !== 2 && s.schema !== 3 && s.schema !== 4)) return f;
     if (s.schema === 2) { // миграция v1 → v2: встроенные места теперь в data/pois.js; в состоянии остаются только свои/изменённые
       s.schema = 3; s.pois = (s.pois || []).filter(p => !(p.by === 'seed' && !p.updatedAt));
       (s.pois || []).forEach(p => { if (!p.layer) p.layer = KIND2LAYER[p.kind] || 'user'; });
@@ -55,10 +65,29 @@
     s.settings = Object.assign({}, f.settings, s.settings || {}); s.settings.car = Object.assign({}, f.settings.car, s.settings.car || {});
     s.settings.rates = Object.assign({}, f.settings.rates, s.settings.rates || {});
     COLL.forEach(k => { if (!Array.isArray(s[k])) s[k] = f[k]; });
-    // новые сид-записи (после обновления приложения)
-    // сид-этапы без правок пользователя обновляем из новой версии (например, км Благовещенск → Чита по Р-297)
-    s.stages.forEach(x => { if (!x.updatedAt) { const d = D.STAGES.find(y => y.id === x.id); if (d) Object.assign(x, { km: d.km, lat: d.lat, lng: d.lng, desc: d.desc, food: d.food, theme: d.theme }); } });
+    dropNsk(s);
+    if (!(s.stages || []).some(x => x.id === 'out' || x.leg === 'fly')) {
+      const seed = D.STAGES.find(x => x.id === 'out');
+      if (seed) s.stages.unshift(Object.assign({ createdAt: 0, updatedAt: 0, by: 'seed', order: -1, done: false, date: '', notes: '' }, seed));
+      s.stages.forEach((x, i) => { x.order = i; });
+    }
+    s.stages.forEach(x => { const d = D.STAGES.find(y => y.id === x.id); if (d && d.leg) x.leg = d.leg; });
+    s.reminders = [];
+    // сид-этапы: подтянуть км/координаты/описание из актуального маршрута (без Новосибирска, новая дорога Кемерово→Барнаул)
+    if ((s.schema || 0) < 4) {
+      s.stages.forEach(x => { const d = D.STAGES.find(y => y.id === x.id); if (d) Object.assign(x, { km: d.km, lat: d.lat, lng: d.lng, desc: d.desc, food: d.food, theme: d.theme, name: d.name }); });
+      if (cache && cache.road) { delete cache.road; try { localStorage.setItem(CKEY, JSON.stringify(cache)); } catch (e) { } }
+      s.schema = 4;
+    } else {
+      s.stages.forEach(x => { if (!x.updatedAt) { const d = D.STAGES.find(y => y.id === x.id); if (d) Object.assign(x, { km: d.km, lat: d.lat, lng: d.lng, desc: d.desc, food: d.food, theme: d.theme }); } });
+    }
+    // выбросить кэш линии, если в нём ещё есть Новосибирск
+    if (cache && cache.road && cache.road.pts) {
+      const hit = (cache.road.sig && /nsk/.test(cache.road.sig)) || cache.road.pts.some(p => { const dlat = (p[0] - 55.03) * 111, dlng = (p[1] - 82.92) * 111 * Math.cos(55.03 * Math.PI / 180); return Math.hypot(dlat, dlng) < 40; });
+      if (hit) { delete cache.road; try { localStorage.setItem(CKEY, JSON.stringify(cache)); } catch (e) { } }
+    }
     ['categories', 'stages', 'reminders'].forEach(k => { const ids = new Set(s[k].map(x => x.id)); f[k].forEach(x => { if (!ids.has(x.id)) s[k].push(x); }); });
+    s.schema = 4;
     return s;
   }
   function touch(o) { o.updatedAt = now(); o.by = sync.device; if (!o.createdAt) o.createdAt = o.updatedAt; return o; }
@@ -71,9 +100,9 @@
 
   // слияние (LWW по каждой записи)
   function merge(a, b) {
-    if (!b || (b.schema !== 2 && b.schema !== 3)) return a;
+    if (!b || (b.schema !== 2 && b.schema !== 3 && b.schema !== 4)) return a;
     if (b.schema === 2) b = normalize(JSON.parse(JSON.stringify(b)));
-    const out = { schema: 3 };
+    const out = { schema: 4 };
     out.settings = (b.settings && (b.settings.updatedAt || 0) > (a.settings.updatedAt || 0)) ? b.settings : a.settings;
     COLL.forEach(k => {
       const m = new Map(); (a[k] || []).forEach(x => m.set(x.id, x));
@@ -121,7 +150,9 @@
   function currentOdo() { return Math.max(num(state.settings.car.odo), ...live(state.fuel).map(f => f.odo || 0), ...live(state.service).map(s => s.odo || 0), 0); }
   function passDate() { const c = state.settings.car; if (!c.year || !c.month) return null; return new Date(+c.year + 3, +c.month - 1, 16); }
   const stagesSorted = () => live(state.stages).sort((a, b) => a.order - b.order);
-  function routeKm() { const st = stagesSorted(); const total = st.reduce((a, s) => a + num(s.km), 0); let done = 0; st.forEach(s => { if (s.done) done += num(s.km); }); return { total, done, next: st.find(s => !s.done) }; }
+  const isFly = (s) => !!(s && (s.leg === 'fly' || s.id === 'out'));
+  const driveStages = () => stagesSorted().filter(s => !isFly(s));
+  function routeKm() { const all = stagesSorted(), st = driveStages(); const total = st.reduce((a, s) => a + num(s.km), 0); let done = 0; st.forEach(s => { if (s.done) done += num(s.km); }); return { total, done, next: all.find(s => !s.done) }; }
   const color = () => D.COLORS.find(c => c.id === state.settings.car.color) || D.COLORS[0];
 
   // ---------- места: встроенная база (data/pois.js) + свои ----------
@@ -157,21 +188,29 @@
     return p.stage || (sk[0] && sk[0].s.id);
   };
   const layerOn = (k) => !cache.layers || cache.layers[k] !== false;
-  const srcLinks = (p) => (p.src || []).map(i => (p.pk ? PK.sources : PDB.sources)[i]).filter(Boolean).map(x => { const u = p.osm && /openstreetmap\.org\/$/.test(x.u) ? `https://www.openstreetmap.org/${{ n: 'node', w: 'way', r: 'relation' }[p.osm[0]]}/${p.osm.slice(1)}` : x.u; return `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(x.n)}</a>`; }).join(', ');
+  const srcLinks = (p) => (p.src || []).map(i => srcOf(p, i)).filter(Boolean).map(x => { const u = p.osm && /openstreetmap\.org\/$/.test(x.u) ? `https://www.openstreetmap.org/${{ n: 'node', w: 'way', r: 'relation' }[p.osm[0]]}/${p.osm.slice(1)}` : x.u; const label = isVidSrc(x) ? ('из видео: ' + vidChannel(x)) : x.n; return `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(label)}</a>`; }).join(', ');
   const phOf = (p) => (YCON ? YCON.photos(p) : []);
-  const imgTag = (x, w, alt, cls) => {
+  const srcOf = (p, i) => ((p && p.pk ? PK.sources : PDB.sources) || [])[i] || null;
+  const isVidSrc = (x) => x && /youtu|rutube|vk\.com\/video|vkvideo/i.test(x.u || '');
+  const vidSources = (p) => (p && p.src || []).map(i => srcOf(p, i)).filter(isVidSrc);
+  const isVidPoi = (p) => vidSources(p).length > 0;
+  const vidChannel = (x) => { const n = (x && x.n) || ''; return n.split('«')[0].split('|')[0].trim() || 'видеоблогер'; };
+  const vidBadge = (p) => { const v = vidSources(p); if (!v.length) return ''; const ch = Array.from(new Set(v.map(vidChannel))).slice(0, 2).join(', '); return `<div class="pp-vid">🎬 из видео: ${esc(ch)}</div>`; };
+  const imgTag = (x, w, alt, cls, eager) => {
     if (!YCON || !x || !x[0]) return '';
-    const src = YCON.url(x[0], w, x[4]), u960 = YCON.url(x[0], 960, x[4]), u1600 = YCON.url(x[0], 1600, x[4]), u2048 = YCON.url(x[0], 2048, x[4]);
-    const srcset = w >= 1280 ? `${YCON.url(x[0], 1280, x[4])} 1280w, ${u1600} 1600w, ${u2048} 2048w` : `${src} ${w}w, ${u960} 960w, ${u1600} 1600w`;
-    const sizes = w >= 1280 ? '100vw' : '(max-width:699px) 92vw, 440px';
-    return `<img ${cls ? `class="${cls}" ` : ''}loading="lazy" decoding="async" data-f="${esc(x[0])}" data-w="${w >= 1280 ? 1600 : Math.max(w, 960)}"${x[4] ? ` data-ow="${x[4]}"` : ''} src="${esc(src)}" srcset="${esc(srcset)}" sizes="${sizes}" alt="${esc(alt || '')}" onerror="if(!this.dataset.fb&&window.YCON){this.dataset.fb=1;this.src=YCON.commons(this.dataset.f,+this.dataset.w,+this.dataset.ow||0)}else this.parentNode.classList.add('na')">`;
+    const ww = YCON.pickW ? YCON.pickW(w) : ((w || 960) <= 400 ? 330 : 960);
+    const src = YCON.url(x[0], ww, x[4]), u960 = YCON.url(x[0], 960, x[4]);
+    const srcset = ww <= 330 ? `${src} 330w, ${u960} 960w` : `${u960} 960w`;
+    const sizes = ww <= 330 ? '(max-width:699px) 45vw, 330px' : '(max-width:699px) 92vw, 640px';
+    return `<img ${cls ? `class="${cls}" ` : ''}loading="${eager ? 'eager' : 'lazy'}" decoding="async" data-f="${esc(x[0])}" data-w="${ww}"${x[4] ? ` data-ow="${x[4]}"` : ''} src="${esc(src)}" srcset="${esc(srcset)}" sizes="${sizes}" alt="${esc(alt || '')}" onerror="window.YCON&&YCON.fb(this)">`;
   };
   function galHTML(p, n, big) { const ph = phOf(p); if (!ph.length || !YCON) return '';
-    return `<div class="gal ${big ? 'big' : ''}">${ph.slice(0, n || 3).map((x, i) => `<button type="button" class="gal-i" data-act="lightbox" data-id="${p.id}" data-i="${i}" aria-label="Фото ${i + 1}">${imgTag(x, big && !i ? 960 : 330, p.name)}${x[3] ? `<em>${esc(x[3])}</em>` : ''}</button>`).join('')}</div>`; }
+    return `<div class="gal ${big ? 'big' : ''}">${ph.slice(0, n || 3).map((x, i) => `<button type="button" class="gal-i" data-act="lightbox" data-id="${p.id}" data-i="${i}" aria-label="Фото ${i + 1}">${imgTag(x, big && !i ? 960 : 330, p.name, '', !!(big && !i))}${x[3] ? `<em>${esc(x[3])}</em>` : ''}</button>`).join('')}</div>`; }
   function poiHTML(p, full) { const L = LAYERS[p.layer] || LAYERS.user, ph = phOf(p);
     const info = p.info ? Object.entries(p.info).filter(([, v]) => v).map(([k, v]) => `<span>${{ hours: '🕘', price: '💳', phone: '☎️' }[k] || 'ℹ️'} ${esc(v)}</span>`).join('') : '';
     const cr = ph.length ? `<div class="pp-cr">Фото: ${Array.from(new Set(ph.slice(0, 3).map(x => x[1] + ' · ' + x[2]))).map(esc).join('; ')} — <a href="${YCON.page(ph[0][0])}" target="_blank" rel="noopener">Wikimedia Commons</a></div>` : '';
     return `<div class="pp ${full ? 'full' : ''}">${galHTML(p, full ? 4 : 3, full)}<div class="pp-h"><span class="pp-ic" style="--lc:${L.color}">${L.icon}</span><div><b>${esc(p.name)}</b><div class="pp-s">${L.name}${p.km != null ? ` · км ${C.fmt(p.km)}` : ''}${p.off > 3 ? ` · ${C.fmt(Math.round(p.off))} км от трассы` : ''}</div></div></div>
+      ${vidBadge(p)}
       ${p.must ? `<div class="pp-must">⛽ Обязательно заправиться${p.next ? `: до следующей АЗС ≈${C.fmt(p.next)} км` : ''}</div>` : (p.layer === 'fuel' && p.next ? `<div class="pp-s">До следующей АЗС ≈${C.fmt(p.next)} км</div>` : '')}
       ${p.what ? `<p class="pp-what">${esc(p.what)}</p>` : ''}${p.tip || p.desc ? `<p class="pp-tip">💡 ${esc(p.tip || p.desc)}</p>` : ''}${p.food ? `<p>🍽️ ${esc(p.food)}</p>` : ''}
       ${info ? `<div class="pp-info">${info}</div>` : ''}${p.approx ? '<div class="pp-s">⚠️ Точка на карте приблизительная (по описанию в видео)</div>' : ''}
@@ -190,9 +229,10 @@
     const st = poiStage(p), sn = st && (state.stages.find(x => x.id === st) || {}).name;
     const near = nearPois(p, 5);
     const cr = ph.length ? `<div class="pp-cr">Фото: ${Array.from(new Set(ph.slice(0, 4).map(x => x[1] + ' · ' + x[2]))).map(esc).join('; ')} — <a href="${YCON.page(ph[0][0])}" target="_blank" rel="noopener">Wikimedia Commons</a></div>` : '';
-    const hero = ph.length ? `<div class="mi-hero">${ph.slice(0, 5).map((x, i) => `<button type="button" class="mi-ph ${i ? '' : 'main'}" data-act="lightbox" data-id="${p.id}" data-i="${i}" aria-label="Фото ${i + 1}">${imgTag(x, i ? 330 : 1280, p.name)}${x[3] ? `<em>${esc(x[3])}</em>` : ''}</button>`).join('')}</div>` : '';
+    const hero = ph.length ? `<div class="mi-hero">${ph.slice(0, 5).map((x, i) => `<button type="button" class="mi-ph ${i ? '' : 'main'}" data-act="lightbox" data-id="${p.id}" data-i="${i}" aria-label="Фото ${i + 1}">${imgTag(x, i ? 330 : 960, p.name, '', true)}${x[3] ? `<em>${esc(x[3])}</em>` : ''}</button>`).join('')}</div>` : '';
     return `<div class="mi-body"><div class="mi-kicker"><span class="pp-ic" style="--lc:${L.color}">${L.icon}</span><span>${esc(L.name)}</span>${p.km != null ? `<span>км ${C.fmt(p.km)}</span>` : ''}${p.off > 3 ? `<span>${C.fmt(Math.round(p.off))} км от трассы</span>` : ''}${sn ? `<button class="st-chip" data-act="goto-stage" data-id="${st}">${esc(sn.split(' (')[0])}</button>` : ''}</div>
       <h2 class="mi-title">${esc(p.name)}</h2><div class="mi-maps">${mapLinks(p.lat, p.lng, p.name)}</div>${hero}
+      ${vidBadge(p)}
       ${p.must ? `<div class="pp-must">⛽ Обязательно заправиться${p.next ? `: до следующей АЗС ≈${C.fmt(p.next)} км` : ''}</div>` : ''}
       ${p.what ? `<p class="pp-what">${esc(p.what)}</p>` : ''}${p.tip || p.desc ? `<p class="pp-tip">💡 ${esc(p.tip || p.desc)}</p>` : ''}${p.food ? `<p>🍽️ ${esc(p.food)}</p>` : ''}
       ${info ? `<div class="pp-info">${info}</div>` : ''}${p.approx ? '<div class="pp-s">⚠️ Точка на карте приблизительная (по описанию в видео)</div>' : ''}
@@ -209,11 +249,11 @@
   // ---------- геопозиция и «где я» ----------
   const hav = (a, b, c, d) => { const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); };
   let roadKm = null; // накопленные км вдоль встроенной линии маршрута
-  function roadLine() { const st = stagesSorted(); const sig = st.map(s => s.id + s.lat + s.lng).join(); return cache.road && cache.road.sig === sig ? cache.road.pts : (D.ROAD || st.map(s => [s.lat, s.lng])); }
+  function roadLine() { const st = driveStages(); const sig = st.map(s => s.id + s.lat + s.lng).join(); return cache.road && cache.road.sig === sig ? cache.road.pts : (D.ROAD || st.map(s => [s.lat, s.lng])); }
   function roadIndex() { const R = roadLine(); if (roadKm && roadKm.R === R) return roadKm; const km = [0]; for (let i = 1; i < R.length; i++) km.push(km[i - 1] + hav(R[i - 1][0], R[i - 1][1], R[i][0], R[i][1]));
     const k = (km[km.length - 1] || 1), total = routeKm().total || k; roadKm = { R, km: km.map(v => v / k * total), total }; return roadKm; }
   function onRoad(lat, lng) { const { R, km } = roadIndex(); let bi = 0, bd = 1e9; for (let i = 0; i < R.length; i++) { const d = (R[i][0] - lat) ** 2 + ((R[i][1] - lng) * Math.cos(lat * Math.PI / 180)) ** 2; if (d < bd) { bd = d; bi = i; } } return { km: km[bi], off: hav(lat, lng, R[bi][0], R[bi][1]), i: bi }; }
-  function stageKms() { const st = stagesSorted(); let acc = 0; return st.map((s, i) => { if (i) acc += num(s.km); return { s, km: acc }; }); }
+  function stageKms() { const st = driveStages(); let acc = 0; return st.map((s, i) => { if (i) acc += num(s.km); return { s, km: acc }; }); }
   function nearestStage(lat, lng) { const p = onRoad(lat, lng), sk = stageKms(); let best = sk[0], bd = 1e9;
     if (p.off < 80) sk.forEach(x => { const d = Math.abs(x.km - p.km); if (d < bd) { bd = d; best = x; } }); else sk.forEach(x => { const d = hav(lat, lng, x.s.lat, x.s.lng); if (d < bd) { bd = d; best = x; } });
     const next = sk.find(x => x.km > p.km + 1); return { stage: best.s, km: p.km, off: p.off, next: next && next.s, toNext: next ? next.km - p.km : 0 }; }
@@ -254,7 +294,7 @@
     return '';
   }
   // ---------- фото-панорамы ----------
-  const STAGE_SC = { vlad: ['sc-vlad', 'sc-vlad-n'], khab: ['sc-khab'], biro: ['sc-biro'], blag: ['sc-blag'], chita: ['sc-chita'], uude: ['sc-uude'], baikal: ['sc-baikal', 'sc-baikal-w'], irk: ['sc-irk'], kras: ['sc-kras'], kem: ['sc-kem'], brn: ['sc-brn'] };
+  const STAGE_SC = { out: ['sc-brn'], vlad: ['sc-vlad', 'sc-vlad-n'], khab: ['sc-khab'], biro: ['sc-biro'], blag: ['sc-blag'], chita: ['sc-chita'], uude: ['sc-uude'], baikal: ['sc-baikal', 'sc-baikal-w'], irk: ['sc-irk'], kras: ['sc-kras'], kem: ['sc-kem'], brn: ['sc-brn'] };
   const THEME_SC = { sea: 'vlad', amur: 'khab', taiga: 'biro', steppe: 'chita', baikal: 'baikal', mountains: 'kras', city: 'kem', altai: 'brn' };
   function placeStage() {
     if (ui.poi) { const p = poiById(ui.poi); if (p) return poiStage(p); }
@@ -266,7 +306,7 @@
   function sceneList(stId) { if (scCache[stId]) return scCache[stId]; const st = state.stages.find(s => s.id === stId); const base = STAGE_SC[stId] || STAGE_SC[THEME_SC[(st && st.theme) || 'sea']] || STAGE_SC.vlad;
     const extra = YCON ? PK.points.filter(p => p.id[0] === 'c' && (p.layer === 'view' || p.layer === 'sight') && stageOfKm(p.km || 0) === stId && p.ph && p.ph.length).sort((a, b) => (b.layer === 'view') - (a.layer === 'view')).slice(0, 10).map(p => 'pk:' + p.id + ':0') : [];
     return (scCache[stId] = base.concat(extra)); }
-  function sceneInfo(sc) { if (sc && sc.startsWith('pk:')) { const [, id, i] = sc.split(':'); const p = PK.points.find(x => x.id === id); const x = p && p.ph[+i]; if (!x) return {}; return { src: YCON.url(x[0], 1920, x[4]), label: p.name, author: x[1], lic: x[2], f: x[0], poi: id }; }
+  function sceneInfo(sc) { if (sc && sc.startsWith('pk:')) { const [, id, i] = sc.split(':'); const p = PK.points.find(x => x.id === id); const x = p && p.ph[+i]; if (!x) return {}; return { src: YCON.url(x[0], 960, x[4]), label: p.name, author: x[1], lic: x[2], f: x[0], poi: id, ow: x[4] }; }
     const P = PH.scenes[sc] || {}, cr = credit(sc); return { src: P.src, label: P.label, author: cr.author, lic: cr.lic }; }
   function sceneKey(stId, dark) {
     const list = sceneList(stId); ui.alt = ui.alt || {};
@@ -293,7 +333,7 @@
       const show = () => { if (lastScene !== sc) return; front.innerHTML = `<div class="ph kb${sc.length % 2 ? ' kb2' : ''}" style="background-image:url('${P.src}')"></div>`; front.dataset.sc = sc;
         requestAnimationFrame(() => { front.classList.add('on'); back.classList.remove('on'); }); setTimeout(() => { if (!back.classList.contains('on')) back.innerHTML = ''; }, 1700); };
       if (P.src && !first) { const im = new Image(); im.onload = show; im.onerror = () => { if (sc.startsWith('pk:')) { lastScene = ''; ui.alt[stId] = 0; applyTheme(); } else show(); }; im.src = P.src; } else show();
-      if (P.f && YCON) YCON.keep(YCON.rawUrl(P.f, 1280));
+      if (P.f && YCON) YCON.keep(YCON.rawUrl(P.f, 960, P.ow || 0));
       const n = sceneList(stId).length;
       $('#photo-cap').innerHTML = P.src ? `<button class="cap" data-act="${P.poi ? 'sel-poi' : 'scene-next'}" data-id="${P.poi || stId}" title="${P.poi ? 'Открыть карточку места' : 'Фото места'}"><span class="cap-l">${esc(P.label)}</span><small>фото: ${esc(P.author || '')} · ${esc(P.lic || '')}${n > 1 ? ` · ${(sceneList(stId).indexOf(sc) + 1)}/${n}` : ''}</small></button>${n > 1 ? `<button class="cap cap-next" data-act="scene-next" data-id="${stId}" aria-label="Следующий пейзаж">⟳</button>` : ''}` : '';
       if (!first) carDrive();
@@ -437,9 +477,9 @@
       ${erows ? `<div class="etable" role="table"><div class="erow eh" role="row"><span>Дата</span><span>Описание</span><span>Категория</span><span class="e-v">Сумма</span><span></span></div>${erows}</div><p class="muted small hint">Нажмите на строку — появятся кнопки «изменить» и «удалить».</p>` : '<div class="chart-empty">Расходов пока нет. Нажмите «＋ Добавить».</div>'}</section>`;
     // маршрут
     const st = stagesSorted(), sk = stageKms(), here = geoFresh() ? ui.geo.stage : null, selId = placeStage();
-    const wps = st.map((s, i) => `<li class="${s.done ? 'done' : ''} ${rk.next && rk.next.id === s.id ? 'next' : ''} ${selId === s.id ? 'sel' : ''} ${here === s.id ? 'here' : ''}" data-act="hero-stage" data-id="${s.id}" style="--tc:${(D.THEMES[s.theme] || D.THEMES.sea).accent}"><i>${s.done ? '✓' : i + 1}</i><span>${esc(s.name.split(' (')[0])}</span><small>${i ? C.fmt(sk[i].km) + ' км' : 'старт'}</small></li>`).join('');
+    const wps = st.map((s, i) => `<li class="${s.done ? 'done' : ''} ${rk.next && rk.next.id === s.id ? 'next' : ''} ${selId === s.id ? 'sel' : ''} ${here === s.id ? 'here' : ''}" data-act="hero-stage" data-id="${s.id}" style="--tc:${(D.THEMES[s.theme] || D.THEMES.sea).accent}"><i>${s.done ? '✓' : i + 1}</i><span>${esc(s.name.split(' (')[0])}</span><small>${isFly(s) ? 'перелёт / поезд' : s.id === 'vlad' ? 'старт перегона' : C.fmt((sk.find(x => x.s.id === s.id) || { km: s.km }).km) + ' км'}</small></li>`).join('');
     const rs = state.stages.find(s => s.id === selId);
-    const route = `<section class="card dash-route" style="grid-area:route"><div class="rc-photo" style="background-image:url('${sceneSrc(selId, isDark())}')"><div class="rc-ov"><small>Маршрут путешествия</small><h3>Владивосток → Барнаул</h3><div>${C.fmt(rk.total)} км · ${st.length} этапов · пройдено ${Math.round(rk.total ? rk.done / rk.total * 100 : 0)}%</div></div></div>
+    const route = `<section class="card dash-route" style="grid-area:route"><div class="rc-photo" style="background-image:url('${sceneSrc(selId, isDark())}')"><div class="rc-ov"><small>Маршрут путешествия</small><h3>Барнаул → Владивосток → Барнаул</h3><div>${C.fmt(rk.total)} км · ${st.length} этапов · пройдено ${Math.round(rk.total ? rk.done / rk.total * 100 : 0)}%</div></div></div>
       <div class="bar-track sm rc-prog"><div class="bar-fill" style="width:${rk.total ? rk.done / rk.total * 100 : 0}%"></div></div>
       <ol class="wps">${wps}</ol>
       ${rs ? `<div class="rc-sel"><b>${esc(rs.name)}</b><p>${esc(rs.desc || '')}</p>${rs.food ? `<p class="muted">🍽️ ${esc(rs.food)}</p>` : ''}</div>` : ''}
@@ -579,7 +619,8 @@
       <button class="lchip all" data-act="layers-all">${LORDER.every(layerOn) ? 'Скрыть все' : 'Все слои'}</button></div>`;
   }
   function keyPois() {
-    return allPois().filter(p => isFinite(p.lat) && (p.pk || p.must || p.layer === 'sleep' || p.layer === 'user')).sort((a, b) => (a.km == null ? 1e9 : a.km) - (b.km == null ? 1e9 : b.km));
+    const kmOf = (p) => p.km == null ? 1e9 : p.km;
+    return allPois().filter(p => isFinite(p.lat) && (p.pk || p.must || p.layer === 'sleep' || p.layer === 'user')).sort((a, b) => (isVidPoi(a) === isVidPoi(b) ? kmOf(a) - kmOf(b) : (isVidPoi(a) ? -1 : 1)));
   }
   function routeListHTML() {
     const st = stagesSorted(), sk = stageKms(), here = geoFresh() ? ui.geo : null, keys = keyPois();
@@ -588,8 +629,8 @@
       const pts = keys.filter(p => poiStage(p) === s.id);
       const on = (here && here.stage === s.id) || ui.stage === s.id;
       return `<li class="rr-st ${s.done ? 'done' : ''} ${on ? 'on' : ''} ${ui.stage === s.id ? 'sel' : ''}" data-act="sel-stage" data-id="${s.id}" style="--tc:${D.THEMES[s.theme].accent}">
-        <button class="rr-sh" data-act="sel-stage" data-id="${s.id}"><span class="rr-n">${s.done ? '✓' : (i + 1)}</span><span class="rr-t"><b>${esc(s.name)}</b><small>${(() => { const a = sk[i].km, last = !sk[i + 1]; if (last) return (i ? 'финиш · ' : '') + 'км ' + C.fmt(a); return (i ? '' : 'старт · ') + 'км ' + C.fmt(a) + '–' + C.fmt(sk[i + 1].km); })()}${here && here.stage === s.id ? ' · вы здесь' : ''}</small></span></button>
-        ${pts.length ? `<ol class="rr-pts">${pts.map(p => { n++; const L = LAYERS[p.layer] || LAYERS.user; return `<li class="${ui.poi === p.id ? 'sel' : ''} ${p.visited ? 'vis' : ''}" data-act="list-poi" data-id="${p.id}"><i>${L.icon}</i><span><b><em>${n}</em> ${esc(p.name)}</b><small>${p.km != null ? 'км ' + C.fmt(p.km) : L.name}${p.must ? ' · заправка' : ''}</small></span></li>`; }).join('')}</ol>` : ''}</li>`;
+        <button class="rr-sh" data-act="sel-stage" data-id="${s.id}"><span class="rr-n">${s.done ? '✓' : (i + 1)}</span><span class="rr-t"><b>${esc(s.name)}</b><small>${(() => { if (isFly(s)) return 'перелёт или поезд, без автодороги'; const rec = sk.find(x => x.s.id === s.id); const ix = sk.indexOf(rec); if (!rec) return ''; const a = rec.km, last = !sk[ix + 1]; if (last) return 'финиш · км ' + C.fmt(a); return (ix ? '' : 'старт перегона · ') + 'км ' + C.fmt(a) + '–' + C.fmt(sk[ix + 1].km); })()}${here && here.stage === s.id ? ' · вы здесь' : ''}</small></span></button>
+        ${pts.length ? `<ol class="rr-pts">${pts.map(p => { n++; const L = LAYERS[p.layer] || LAYERS.user; return `<li class="${ui.poi === p.id ? 'sel' : ''} ${p.visited ? 'vis' : ''} ${isVidPoi(p) ? 'vid' : ''}" data-act="list-poi" data-id="${p.id}"><i>${L.icon}</i><span><b><em>${n}</em> ${esc(p.name)}</b><small>${isVidPoi(p) ? 'из видео · ' : ''}${p.km != null ? 'км ' + C.fmt(p.km) : L.name}${p.must ? ' · заправка' : ''}</small></span></li>`; }).join('')}</ol>` : ''}</li>`;
     }).join('');
     return `<aside id="route-rail" class="route-rail ${ui.listOpen ? 'open' : ''}" aria-label="Список точек маршрута"><div class="rr-h"><div><h3>Точки маршрута</h3><small class="muted">${n} мест по порядку · ${st.length} этапов</small></div><button class="ib" data-act="list-close" aria-label="Скрыть список">✕</button></div>
       ${here ? `<div class="rr-here">📍 км ${C.fmt(here.km)} · ${(state.stages.find(x => x.id === here.stage) || {}).name || ''}</div>` : ''}
@@ -612,7 +653,7 @@
   }
   function vRoute() {
     const st = stagesSorted(), rk = routeKm(); const sel = ui.stage && state.stages.find(s => s.id === ui.stage);
-    const timeline = st.map((s, i) => `<button class="tl ${s.done ? 'done' : ''} ${sel && sel.id === s.id ? 'sel' : ''} ${rk.next && rk.next.id === s.id ? 'next' : ''} ${geoFresh() && ui.geo.stage === s.id ? 'here' : ''}" data-act="sel-stage" data-id="${s.id}" style="--tc:${D.THEMES[s.theme].accent}"><span class="tl-dot">${s.done ? '✓' : i + 1}</span><span class="tl-n">${esc(s.name)}</span><span class="tl-k">${i ? C.fmt(s.km) + ' км' : 'старт'}</span></button>`).join('');
+    const timeline = st.map((s, i) => `<button class="tl ${s.done ? 'done' : ''} ${sel && sel.id === s.id ? 'sel' : ''} ${rk.next && rk.next.id === s.id ? 'next' : ''} ${geoFresh() && ui.geo.stage === s.id ? 'here' : ''}" data-act="sel-stage" data-id="${s.id}" style="--tc:${D.THEMES[s.theme].accent}"><span class="tl-dot">${s.done ? '✓' : i + 1}</span><span class="tl-n">${esc(s.name)}</span><span class="tl-k">${isFly(s) ? 'перелёт / поезд' : s.id === 'vlad' ? 'старт перегона' : C.fmt(s.km) + ' км'}</span></button>`).join('');
     const g = geoFresh() ? ui.geo : null;
     return `<section class="card map-card"><div class="card-h"><h3>Карта маршрута</h3><div class="h-btns"><button class="btn sm ghost ${ui.listOpen ? 'on' : ''}" data-act="list-toggle" title="Полный список точек по порядку">☰ Список</button><button id="follow-b" class="btn sm ghost ${ui.follow ? 'on' : ''}" data-act="follow" title="Следить за мной">🧭 Следить</button><div class="seg-ctl"><button class="${ui.mapMode === 'map' ? 'on' : ''}" data-map="map">Карта</button><button class="${ui.mapMode === 'scheme' ? 'on' : ''}" data-map="scheme">Схема</button></div></div></div>
       ${layerChips()}
@@ -630,15 +671,15 @@
     const items = live(state.diary).filter(d => !stId || d.stage === stId).sort((a, b) => b.t - a.t).slice(0, 40);
     const ic = { visit: '✓', checkin: '📍', stage: '🏁', arrive: '🛬', note: '📝' };
     return `<section class="card diary"><div class="card-h"><h3>📔 Дневник поездки${stId ? ' · этап' : ''}</h3><div class="h-btns"><button class="btn sm ghost" data-act="checkin">📍 Я здесь</button><button class="btn sm ghost" data-act="add-note">📝 Заметка</button></div></div>
-      ${last ? `<div class="trk-sum" data-act="trk-last"><span class="pulse-dot"></span><div><b>Последняя точка: ${esc(last.name || (state.stages.find(x => x.id === stageOfKm(onRoad(last.lat, last.lng).km)) || {}).name || '')}</b><small>${new Date(last.t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${T.length} точек трека${sync.track ? ' · запись включена' : ''}</small></div><span>🗺️</span></div>` : `<p class="muted small">Включите «Записывать трек» в настройках облака или нажимайте «📍 Я здесь» — точки появятся на карте, их увидят близкие по коду поездки.</p>`}
+      ${last ? `<div class="trk-sum" data-act="trk-last"><span class="pulse-dot"></span><div><b>Последняя точка: ${esc(last.name || (state.stages.find(x => x.id === stageOfKm(onRoad(last.lat, last.lng).km)) || {}).name || '')}</b><small>${new Date(last.t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${T.length} точек трека${sync.track ? ' · запись включена' : ''}</small></div><span>🗺️</span></div>` : `<p class="muted small">Включите «Записывать трек» в настройках или нажимайте «📍 Я здесь» — точки появятся на карте и попадут в общую поездку по тому же паролю.</p>`}
       ${items.length ? `<ol class="dia">${items.map(d => `<li data-act="dia-go" data-id="${d.id}"><i>${ic[d.kind] || '•'}</i><div><b>${esc(d.name || '')}</b>${d.note ? `<p>${esc(d.note)}</p>` : ''}<small>${new Date(d.t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${d.by ? ' · ' + esc(d.by) : ''}</small></div></li>`).join('')}</ol>` : '<p class="muted small">Записей пока нет. Отмечайте места «✓ Были», проходите этапы, делайте чек-ины — всё соберётся здесь.</p>'}</section>`;
   }
   function nextFuelText(km) { const f = allPois().filter(p => p.layer === 'fuel' && p.km > km + 1 && (p.off || 0) < 5).sort((a, b) => a.km - b.km)[0]; return f ? ` · ⛽ следующая АЗС через ≈${C.fmt(f.km - km)} км (${esc(f.name)})` : ''; }
   function stageCard(s) {
-    const T = D.THEMES[s.theme]; const P = allPois().filter(p => poiStage(p) === s.id).sort((a, b) => (a.km || 0) - (b.km || 0));
+    const T = D.THEMES[s.theme]; const P = allPois().filter(p => poiStage(p) === s.id).sort((a, b) => (isVidPoi(a) === isVidPoi(b) ? (a.km || 0) - (b.km || 0) : (isVidPoi(a) ? -1 : 1)));
     const tips = (PDB.tips || []).filter(t => t.stage === s.id);
     const groups = LORDER.map(k => [k, P.filter(p => p.layer === k)]).filter(([, a]) => a.length);
-    const row = (p) => { const L = LAYERS[p.layer] || LAYERS.user, ph = phOf(p); return `<div class="prow ${p.visited ? 'vis' : ''} ${ui.poi === p.id ? 'sel' : ''} ${p.must ? 'must' : ''} ${ph.length ? 'has-ph' : ''}" data-act="sel-poi" data-id="${p.id}">${ph.length && p.pk ? `<span class="prow-ph">${imgTag(ph[0], 330, '')}</span>` : `<span class="prow-ic" style="--lc:${L.color}">${L.icon}</span>`}<span class="prow-m"><b>${esc(p.name)}</b><small>${p.km != null ? 'км ' + C.fmt(p.km) : ''}${p.must ? ' · ⚠️ обязательно заправиться' : ''}${p.what ? ' · ' + esc(p.what.slice(0, 90)) : p.tip || p.desc ? ' · ' + esc(p.tip || p.desc) : ''}</small></span><button class="vis-b" data-act="visit-poi" data-id="${p.id}" title="Посетили">${p.visited ? '✓' : '○'}</button></div>`; };
+    const row = (p) => { const L = LAYERS[p.layer] || LAYERS.user, ph = phOf(p); return `<div class="prow ${p.visited ? 'vis' : ''} ${ui.poi === p.id ? 'sel' : ''} ${p.must ? 'must' : ''} ${ph.length ? 'has-ph' : ''} ${isVidPoi(p) ? 'vid' : ''}" data-act="sel-poi" data-id="${p.id}">${ph.length && p.pk ? `<span class="prow-ph">${imgTag(ph[0], 330, '', '', true)}</span>` : `<span class="prow-ic" style="--lc:${L.color}">${L.icon}</span>`}<span class="prow-m"><b>${esc(p.name)}</b><small>${isVidPoi(p) ? '🎬 из видео: ' + esc(vidChannel(vidSources(p)[0])) + ' · ' : ''}${p.km != null ? 'км ' + C.fmt(p.km) : ''}${p.must ? ' · ⚠️ обязательно заправиться' : ''}${p.what ? ' · ' + esc(p.what.slice(0, 90)) : p.tip || p.desc ? ' · ' + esc(p.tip || p.desc) : ''}</small></span><button class="vis-b" data-act="visit-poi" data-id="${p.id}" title="Посетили">${p.visited ? '✓' : '○'}</button></div>`; };
     const selP = ui.poi && poiById(ui.poi);
     return `<section class="card stage-card" style="--tc:${T.accent}"><div class="card-h"><div><div class="muted small">${esc(T.name)} · ${s.order ? C.fmt(s.km) + ' км от предыдущего' : 'старт'}</div><h3>${esc(s.name)}</h3></div>
       <div class="h-btns"><button class="btn sm ${s.done ? '' : 'ghost'}" data-act="toggle-stage" data-id="${s.id}">${s.done ? '✓ Пройден' : 'Отметить пройденным'}</button><button class="btn sm ghost" data-act="edit-stage" data-id="${s.id}">✎</button></div></div>
@@ -655,24 +696,26 @@
   // офлайн-схема
   function proj(lat, lng) { return [(lng - 79.5) / (137 - 79.5) * 1000, (57.5 - lat) / (57.5 - 41.5) * 440]; }
   function schemeSVG() {
-    const st = stagesSorted(); const pts = st.map(s => proj(s.lat, s.lng)); const rk = routeKm();
+    const st = stagesSorted().filter(s => !isFly(s)); const pts = st.map(s => proj(s.lat, s.lng)); const rk = routeKm();
+    const fly = flyEnds(); const flyLine = fly ? `<polyline points="${fly.map(p => proj(p[0], p[1]).map(v => v.toFixed(1)).join(',')).join(' ')}" class="seg-fly" fill="none"/>` : '';
     const baikal = [[51.5, 104.0], [51.9, 105.5], [52.6, 106.6], [53.3, 107.6], [54.3, 108.8], [55.3, 109.4], [55.75, 109.6], [55.5, 109.0], [54.6, 108.3], [53.5, 107.0], [52.7, 106.0], [51.8, 104.6]].map(p => proj(p[0], p[1]).join(',')).join(' ');
     const amur = [[52.9, 120.8], [53.4, 123.5], [52.5, 126.0], [50.3, 127.5], [49.0, 129.5], [47.9, 131.5], [48.4, 135.0], [50.5, 137]].map(p => proj(p[0], p[1]).join(',')).join(' ');
     const segs = roadSegments().map(g => `<polyline points="${g.pts.map(p => proj(p[0], p[1]).map(v => v.toFixed(1)).join(',')).join(' ')}" class="${g.stage.done ? 'seg-done' : 'seg-todo'}" fill="none"/>`).join('');
     const pois = allPois().filter(p => layerOn(p.layer) && p.lng > 79.5).map(p => { const [x, y] = proj(p.lat, p.lng); const L = LAYERS[p.layer] || LAYERS.user; return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${p.must ? 4.2 : 2.8}" class="sch-poi ${p.visited ? 'v' : ''} ${p.must ? 'must' : ''}" style="fill:${L.color}" data-act="sel-poi" data-id="${p.id}"><title>${esc(L.icon + ' ' + p.name)}</title></circle>`; }).join('')
       + (geoFresh() ? (() => { const [x, y] = proj(ui.geo.lat, ui.geo.lng); return `<g class="sch-geo"><circle cx="${x}" cy="${y}" r="14" class="pulse"/><circle cx="${x}" cy="${y}" r="6"/></g>`; })() : '');
     const dots = st.map((s, i) => { const [x, y] = pts[i]; const up = i % 2; return `<g class="sch-st ${s.done ? 'done' : ''} ${ui.stage === s.id ? 'sel' : ''}" data-act="sel-stage" data-id="${s.id}"><circle cx="${x}" cy="${y}" r="${ui.stage === s.id ? 10 : 7}" style="fill:${D.THEMES[s.theme].accent}"/><text x="${x}" y="${y + (up ? -14 : 22)}" text-anchor="middle">${esc(s.name.split(' (')[0])}</text></g>`; }).join('');
-    return `<svg viewBox="0 0 1000 440" class="scheme"><rect width="1000" height="440" class="sch-bg"/><polyline points="${amur}" class="sch-river"/><polygon points="${baikal}" class="sch-lake"/><text x="${proj(54.2, 109.6)[0]}" y="${proj(54.2, 109.6)[1]}" class="sch-lbl">Байкал</text><text x="${proj(49.4, 129.9)[0]}" y="${proj(49.4, 129.9)[1]}" class="sch-lbl">Амур</text>${segs}${pois}${dots}<text x="990" y="430" text-anchor="end" class="sch-lbl small">схема без интернета · ≈${C.fmt(rk.total)} км</text></svg>`;
+    return `<svg viewBox="0 0 1000 440" class="scheme"><rect width="1000" height="440" class="sch-bg"/><polyline points="${amur}" class="sch-river"/><polygon points="${baikal}" class="sch-lake"/><text x="${proj(54.2, 109.6)[0]}" y="${proj(54.2, 109.6)[1]}" class="sch-lbl">Байкал</text><text x="${proj(49.4, 129.9)[0]}" y="${proj(49.4, 129.9)[1]}" class="sch-lbl">Амур</text>${flyLine}${segs}${pois}${dots}<text x="990" y="430" text-anchor="end" class="sch-lbl small">схема без интернета · ≈${C.fmt(rk.total)} км</text></svg>`;
   }
   // линия маршрута: по дорогам (OSRM, встроенная или построенная), иначе по прямой; разбита на отрезки этапов
   function roadSegments() {
-    const st = stagesSorted(); const sig = st.map(s => s.id + s.lat + s.lng).join();
-    const seedSig = D.STAGES.map(s => s.id + s.lat + s.lng).join();
+    const st = driveStages(); const sig = st.map(s => s.id + s.lat + s.lng).join();
+    const seedSig = D.STAGES.filter(s => s.leg !== 'fly' && s.id !== 'out').map(s => s.id + s.lat + s.lng).join();
     const road = cache.road && cache.road.sig === sig ? cache.road.pts : (sig === seedSig && D.ROAD ? D.ROAD : null);
     if (!road) return st.slice(1).map((s, i) => ({ stage: s, pts: [[st[i].lat, st[i].lng], [s.lat, s.lng]] }));
     let from = 0; const idx = st.map((s, k) => { if (k === 0) return 0; if (k === st.length - 1) return road.length - 1; let best = from, bd = 1e9; for (let j = from; j < road.length; j++) { const d = (road[j][0] - s.lat) ** 2 + (road[j][1] - s.lng) ** 2; if (d < bd) { bd = d; best = j; } } from = best; return best; });
     return st.slice(1).map((s, i) => ({ stage: s, pts: road.slice(idx[i], idx[i + 1] + 1) }));
   }
+  function flyEnds() { const out = stagesSorted().find(isFly), vlad = stagesSorted().find(s => s.id === 'vlad'); return out && vlad ? [[out.lat, out.lng], [vlad.lat, vlad.lng]] : null; }
   let map = null, tileErr = 0, tileOk = 0;
   let mapWrap = null, mapSelKey = null, stageLayer = null;
   function destroyMap() { if (map) { ui.mapView = { c: map.getCenter(), z: map.getZoom() }; if (mapFsOn()) mapFs(false); map.remove(); map = null; mapWrap = null; } }
@@ -681,6 +724,7 @@
   function applyMapFocus(first) {
     const st = stagesSorted(), k = selKey(), sel = ui.poi ? poiById(ui.poi) : ui.stage ? state.stages.find(s => s.id === ui.stage) : null;
     if (ui.focus) { const f = ui.focus; ui.focus = null; map.setView([f.lat, f.lng], 14); setTimeout(() => { const m = spendMarks[f.id] || trackMarks[f.id]; if (m) m.openPopup(); }, 250); }
+    else if (sel && isFly(sel) && k !== mapSelKey) { const f = flyEnds(); if (f) map.fitBounds(L.latLngBounds(f), { padding: [28, 28], maxZoom: 5, animate: false }); else map.setView([sel.lat, sel.lng], 5); }
     else if (sel && k !== mapSelKey) map.setView([sel.lat, sel.lng], ui.poi ? Math.max(13, first ? 0 : map.getZoom()) : 9);
     else if (first) { if (ui.follow && geoFresh()) map.setView([ui.geo.lat, ui.geo.lng], 12); else if (ui.mapView) map.setView(ui.mapView.c, ui.mapView.z); else map.fitBounds(L.latLngBounds(st.map(s => [s.lat, s.lng])), { padding: [20, 20] }); }
     mapSelKey = k;
@@ -688,6 +732,7 @@
   function drawStages() {
     if (!map) return; if (stageLayer) map.removeLayer(stageLayer); stageLayer = L.layerGroup();
     stagesSorted().forEach((s, i) => {
+      if (isFly(s)) return;
       const m = L.marker([s.lat, s.lng], { icon: L.divIcon({ className: '', html: `<div class="mk ${s.done ? 'done' : ''} ${ui.stage === s.id ? 'sel' : ''}" style="--tc:${D.THEMES[s.theme].accent}">${s.done ? '✓' : i + 1}</div>`, iconSize: [34, 34], iconAnchor: [17, 17] }), zIndexOffset: 300 });
       m.bindTooltip(esc(s.name), { direction: 'top', offset: [0, -14] }); m.on('click', () => selectStage(s.id)); stageLayer.addLayer(m); });
     stageLayer.addTo(map);
@@ -715,6 +760,12 @@
     };
     addTiles();
     roadSegments().forEach(g => L.polyline(g.pts, { weight: g.stage.done ? 6 : 4, opacity: g.stage.done ? .95 : .75, dashArray: g.stage.done ? null : '8 8', className: 'route-line' + (g.stage.done ? ' done' : ''), interactive: false }).addTo(map));
+    const fly = flyEnds();
+    if (fly) {
+      L.polyline(fly, { weight: 3, opacity: .85, dashArray: '10 10', color: '#7d5bd0', className: 'fly-line', interactive: false }).addTo(map);
+      const mid = [(fly[0][0] + fly[1][0]) / 2, (fly[0][1] + fly[1][1]) / 2];
+      L.marker(mid, { icon: L.divIcon({ className: '', html: '<div class="mk-fly">✈ Барнаул → Владивосток</div>', iconSize: [180, 24], iconAnchor: [90, 12] }), interactive: false, zIndexOffset: 200 }).addTo(map);
+    }
     drawStages(); drawPois(); drawSpends(); drawTrack();
     map.on('popupopen', (e) => { const el = e.popup.getElement(); if (YCON && el) { YCON.fix(el); } });
     map.on('click', (e) => { if (ui.pickPoi) { const d = ui.pickPoi; ui.pickPoi = null; d.lat = +e.latlng.lat.toFixed(5); d.lng = +e.latlng.lng.toFixed(5); render(); poiForm(d); } });
@@ -815,36 +866,60 @@
     if (map && poiLayers[k]) { if (layerOn(k)) poiLayers[k].addTo(map); else map.removeLayer(poiLayers[k]); const c = $('.layer-chips'); if (c) c.outerHTML = layerChips(); } else render(); }
   function setAllLayers() { const on = !LORDER.every(layerOn); cache.layers = {}; LORDER.forEach(k => cache.layers[k] = on); localStorage.setItem(CKEY, JSON.stringify(cache)); render(); }
   function selectStage(id) { ui.stage = id; ui.poi = null; ui.mapView = null; render(); const c = $('.stage-card'); if (c && window.innerWidth < 900) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  function simplifyRoad(points, tol) {
+    if (points.length < 3) return points;
+    const dist = (p, a, b) => {
+      const lat0 = (a[0] + b[0]) / 2, kx = Math.cos(lat0 * Math.PI / 180);
+      const ax = a[1] * kx, ay = a[0], bx = b[1] * kx, by = b[0], px = p[1] * kx, py = p[0];
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+      return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    };
+    const rec = (pts) => {
+      if (pts.length < 3) return pts;
+      let mid = 0, md = -1;
+      for (let i = 1; i < pts.length - 1; i++) { const d = dist(pts[i], pts[0], pts[pts.length - 1]); if (d > md) { md = d; mid = i; } }
+      if (md > tol) { const a = rec(pts.slice(0, mid + 1)), b = rec(pts.slice(mid)); return a.slice(0, -1).concat(b); }
+      return [pts[0], pts[pts.length - 1]];
+    };
+    return rec(points);
+  }
   async function osrm() {
     if (!navigator.onLine) return toast('Нужен интернет');
-    const st = stagesSorted(); toast('Строю маршрут по дорогам…');
+    const official = new Set(D.STAGES.map(s => s.id));
+    const st = driveStages().filter(s => official.has(s.id) && s.id !== 'nsk');
+    if (st.length < 2) return toast('Недостаточно этапов');
+    toast('Строю маршрут по дорогам…');
     try {
-      const wp = [], owner = []; st.forEach((s, i) => { if (i && (D.VIA || {})[s.id]) D.VIA[s.id].forEach(v => { wp.push(v[1] + ',' + v[0]); owner.push(i); }); wp.push(s.lng + ',' + s.lat); owner.push(i); });
-      const coords = wp.join(';');
-      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=simplified&geometries=geojson`);
-      const j = await r.json(); if (!j.routes || !j.routes[0]) throw new Error(j.message || 'нет маршрута');
-      const pts = j.routes[0].geometry.coordinates.map(c => [+c[1].toFixed(4), +c[0].toFixed(4)]);
-      cache.road = { sig: st.map(s => s.id + s.lat + s.lng).join(), pts, km: Math.round(j.routes[0].distance / 1000) };
+      let pts = [], total = 0, legs = st.slice(1).map(() => ({ distance: 0 }));
+      for (let i = 0; i < st.length - 1; i++) {
+        const a = st[i], b = st[i + 1];
+        const wps = [[a.lat, a.lng]];
+        ((D.VIA || {})[b.id] || []).forEach(v => wps.push([v[0], v[1]]));
+        wps.push([b.lat, b.lng]);
+        const r = await fetch('https://router.project-osrm.org/route/v1/driving/' + wps.map(p => p[1] + ',' + p[0]).join(';') + '?overview=full&geometries=geojson');
+        const j = await r.json(); if (!j.routes || !j.routes[0]) throw new Error(j.message || 'нет маршрута');
+        const g = j.routes[0].geometry.coordinates.map(c => [+c[1], +c[0]]);
+        total += j.routes[0].distance; legs[i].distance += j.routes[0].distance;
+        if (pts.length && g.length && Math.hypot(g[0][0] - pts[pts.length - 1][0], g[0][1] - pts[pts.length - 1][1]) < 1e-5) g.shift();
+        pts = pts.concat(g);
+      }
+      pts = simplifyRoad(pts, 0.0005).map(p => [+p[0].toFixed(5), +p[1].toFixed(5)]);
+      cache.road = { sig: st.map(s => s.id + s.lat + s.lng).join(), pts, km: Math.round(total / 1000), v: 6 };
       localStorage.setItem(CKEY, JSON.stringify(cache));
-      const legs0 = j.routes[0].legs || [], legs = st.slice(1).map(() => ({ distance: 0 })); legs0.forEach((l, k) => { const i = owner[k + 1] - 1; if (legs[i]) legs[i].distance += l.distance; });
-      if (legs0.length === wp.length - 1 && confirm(`Маршрут по дорогам ≈ ${C.fmt(cache.road.km)} км. Обновить километраж этапов по реальным дорогам?`)) { legs.forEach((l, i) => upsert('stages', Object.assign(st[i + 1], { km: Math.round(l.distance / 1000) }))); persist(); }
-      render(); toast(`Готово: ≈${C.fmt(cache.road.km)} км по дорогам`);
+      if (confirm('Маршрут по дорогам ≈ ' + C.fmt(cache.road.km) + ' км. Обновить километраж этапов по реальным дорогам?')) { legs.forEach((l, i) => upsert('stages', Object.assign(st[i + 1], { km: Math.round(l.distance / 1000) }))); persist(); }
+      render(); toast('Готово: ≈' + C.fmt(cache.road.km) + ' км по дорогам');
     } catch (e) { toast('Не удалось построить: ' + e.message); }
   }
 
-  // ----- Машина и ТО -----
+  // ----- Машина -----
   function vCar() {
     const c = state.settings.car, col = color(), odo = currentOdo(), pd = passDate();
-    const rem = live(state.reminders).map(r => { const next = (r.lastKm || 0) + r.intervalKm, left = next - odo; const pct = Math.max(0, Math.min(100, (odo - (r.lastKm || 0)) / r.intervalKm * 100));
-      return `<div class="rem ${left <= 0 ? 'due' : left < r.intervalKm * 0.15 ? 'soon' : ''}" data-act="edit-rem" data-id="${r.id}"><div class="pf-h"><b>${esc(r.name)}</b><span>${left <= 0 ? 'пора! ' + C.fmt(-left) + ' км назад' : 'через ' + C.fmt(left) + ' км'}</span></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div><div class="muted small">каждые ${C.fmt(r.intervalKm)} км · последний раз на ${C.fmt(r.lastKm || 0)} км · следующий на ${C.fmt(next)} км</div></div>`; }).join('');
-    const svc = live(state.service).sort((a, b) => b.date.localeCompare(a.date)).map(s => `<button class="row" data-act="edit-service" data-id="${s.id}"><span class="row-ic">🔧</span><span class="row-m"><b>${esc(s.desc || remName(s.kind))}</b><small>${dshort(s.date)} · ${C.fmt(s.odo)} км · ${esc(remName(s.kind))}${s.demo ? ' · демо' : ''}</small></span><span class="row-v"><b>${s.cost ? rub(s.cost) : '—'}</b></span></button>`).join('');
     return `<section class="grid two"><div class="card car-card"><div class="car-big">${(() => { const cp = carPhoto(); return cp ? `<div class="car-stage" style="background-image:url('${sceneSrc(placeStage(), isDark())}')"></div><img src="${cp.src}" alt="${esc(cp.label)}" class="face-${cp.face}"><i class="car-shadow"></i>` : ''; })()}</div>
       <div class="muted small center">На фото: ${esc((carPhoto() || {}).label || '')}.<br>Цвет вашей машины (для записи): <b>${esc(col.ru)}</b> · ${esc(col.id)} — меняется в «✎ Изменить».</div></div>
       <div class="card"><div class="card-h"><h3>Моя машина</h3><button class="btn sm ghost" data-act="edit-car">✎ Изменить</button></div>
       <dl class="specs">${[['Модель', c.name], ['Комплектация', c.grade], ['Двигатель', c.fuel], ['Привод', c.drive], ['Выпуск', (c.month ? String(c.month).padStart(2, '0') + '.' : '') + c.year], ['Кузов', c.chassis], ['Номер кузова', c.vin], ['Аукцион', c.auction], ['Лот', c.lot], ['Оценка', c.score], ['Опции', c.options], ['Одометр', C.fmt(odo) + ' км']].map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || '—')}</dd>`).join('')}</dl>
-      ${pd ? `<div class="note">🛃 «Проходная» (3–5 лет) с <b>${pd.toLocaleDateString('ru-RU')}</b>. Растаможка раньше — пошлина заметно выше.</div>` : ''}</div></section>
-      <section class="card"><div class="card-h"><h3>Напоминания по пробегу</h3><button class="btn sm ghost" data-act="add-rem">＋</button></div><div class="rems">${rem}</div></section>
-      <section class="card"><div class="card-h"><h3>Журнал ТО</h3><button class="btn sm" data-act="add-service">＋ Запись</button></div><p class="muted small">Стоимость ТО и моек автоматически попадает в расходы. Запись с типом из напоминаний сбрасывает его счётчик.</p>${svc || '<div class="chart-empty">Записей пока нет</div>'}</section>`;
+      ${pd ? `<div class="note">🛃 «Проходная» (3–5 лет) с <b>${pd.toLocaleDateString('ru-RU')}</b>. Растаможка раньше — пошлина заметно выше.</div>` : ''}</div></section>`;
   }
 
   // ----- Настройки -----
@@ -861,29 +936,15 @@
       <p class="muted small" id="rates-st">Курс ЦБ: ${cache.ratesAt ? 'обновлён ' + ago(cache.ratesAt) : 'ещё не обновляли с сайта ЦБ (можно ввести вручную)'}.</p>
       <div class="btns"><button class="btn go" data-act="rates-cbr">💱 Обновить курс ЦБ</button><button class="btn sm ghost" data-act="recalc">Пересчитать записи по курсу</button></div></div></section>
             <section class="card" id="gate-set"><div class="card-h"><h3>🔐 Пароль входа</h3></div>
-      <p class="muted small">По умолчанию пароль <b>128500</b>. Он проверяется в приложении, это не настоящая серверная защита: знающий человек может обойти экран. Надёжная защита записей — шифрование AES-GCM этим паролем перед отправкой на GitHub.</p>
+      <p class="muted small">По умолчанию пароль <b>128500</b>. Он проверяется в приложении, это не настоящая серверная защита: знающий человек может обойти экран. Этот же пароль связывает телефоны: оба видят одну поездку, коды и ключи копировать не нужно.</p>
       <label class="fld">Новый пароль<input type="password" id="pass-new" autocomplete="new-password" placeholder="оставьте пустым, чтобы не менять"></label>
       <label class="fld">Ещё раз<input type="password" id="pass-new2" autocomplete="new-password"></label>
       <div class="btns"><button type="button" class="btn" data-act="pass-change">Сменить пароль</button></div></section>
-      <section class="card" id="sync"><div class="card-h"><h3>☁️ Данные на GitHub</h3><span class="pill ${syncClass()}">${syncLabel()}</span></div>
-      <p class="muted small">Общий файл поездки лежит в репозитории <b>${esc(sync.repo || (YCLOUD && YCLOUD.DEF_REPO) || '')}</b> (файл ${esc(sync.file || 'trip.json')}). Он зашифрован паролем входа. Девушке достаточно этого сайта и пароля — читать можно без ключа GitHub. Для записи на каждом телефоне один раз вставляется ключ доступа (PAT), он хранится только здесь и в репозиторий не попадает. Экспорт JSON по-прежнему в разделе «Файлы».</p>
-      <details open class="pat-help"><summary>Как получить ключ доступа GitHub</summary>
-        <ol class="small">
-          <li>Войдите в GitHub (аккаунт, у которого есть право писать в репозиторий данных).</li>
-          <li>Откройте <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">Settings → Developer settings → Fine-grained tokens</a> → <b>Generate new token</b>.</li>
-          <li>Срок — по желанию. В «Repository access» выберите только <b>${esc((sync.repo || '').split('/')[1] || 'yaris-tracker-data')}</b>.</li>
-          <li>Permissions → Repository → <b>Contents: Read and write</b>. Остальное оставьте No access.</li>
-          <li>Скопируйте токен (начинается с <code>github_pat_</code>) и вставьте ниже. Больше он не показывается.</li>
-        </ol>
-      </details>
-      <label class="fld">Репозиторий<input data-sync="repo" value="${esc(sync.repo || '')}" placeholder="iona1234/yaris-tracker-data"></label>
-      <label class="fld">Ключ доступа GitHub (только на этом устройстве)<input id="gh-pat" type="password" autocomplete="off" placeholder="${patGet() ? 'ключ сохранён, введите новый чтобы заменить' : 'github_pat_… или ghp_…'}"></label>
-      <div class="btns"><button type="button" class="btn sm ghost" data-act="pat-save">Сохранить ключ на этом устройстве</button>${patGet() ? '<button type="button" class="btn sm ghost danger" data-act="pat-clear">Удалить ключ с устройства</button>' : ''}</div>
-      <div class="grid two tight"><label class="fld">Имя устройства (видно в дневнике)<input data-sync="device" value="${esc(sync.device)}"></label>
-      <div><label class="sw-row"><input type="checkbox" data-sync-auto ${sync.auto ? 'checked' : ''}> <span>Синхронизировать автоматически</span></label>
-      <label class="sw-row"><input type="checkbox" data-sync-track ${sync.track ? 'checked' : ''}> <span>Записывать трек (точка каждый ≈1 км), пока приложение открыто</span></label></div></div>
-      <div class="btns sync-acts"><button class="btn go" data-act="sync-now">${patGet() ? '⬆ Отправить на GitHub / синхронизировать' : '⬇ Загрузить с GitHub'}</button></div>
-      <p class="muted small">${sync.last ? 'Последняя синхронизация: ' + ago(sync.last) + '.' : 'Ещё не синхронизировали.'} ${patGet() ? 'Запись разрешена.' : 'Ключа нет — можно только читать общедоступный файл.'} Трек пишется, только пока открыто приложение. Точек: ${live(state.track).length}.</p></section>
+      <section class="card" id="sync"><div class="card-h"><h3>☁️ Общая поездка</h3><span class="pill ${syncClass()}">${syncLabel()}</span></div>
+      <p class="muted small">Оба телефона синхронизируются сами, если введён один и тот же пароль входа. Регистрация, токены и коды не нужны. Данные хранятся на бесплатном сервере textdb.dev в открытом виде — кто знает пароль, может прочитать и изменить общую копию. На всякий случай сделайте экспорт JSON в разделе «Файлы».</p>
+      <div class="btns sync-acts"><button class="btn go" data-act="sync-now">☁️ Синхронизировать сейчас</button></div>
+      <p class="muted small">${sync.last ? 'Последняя синхронизация: ' + ago(sync.last) + '.' : 'Ещё не синхронизировали.'}${sync.bytes ? ' В облаке ≈' + Math.round(sync.bytes / 1024) + ' КБ.' : ''} Трек пишется, только пока открыто приложение. Точек: ${live(state.track).length}.</p>
+      <label class="sw-row"><input type="checkbox" data-sync-track ${sync.track ? 'checked' : ''}> <span>Записывать трек (точка каждый ≈1 км), пока приложение открыто</span></label></section>
       <section class="grid two"><div class="card" id="content"><h3>🖼️ Фото и офлайн</h3>
       <p class="muted small">Приложение лёгкое: фото мест (${PK.points.filter(p => p.ph && p.ph.length).length} точек, ${PK.points.reduce((a, p) => a + (p.ph || []).length, 0)} фото + ${Object.keys(PK.extra || {}).length} точек из видео) подгружаются из интернета при открытии и запоминаются. Перед глухими участками скачайте их заранее.</p>
       <div class="btns"><button class="btn" data-act="dl-all">⬇ Скачать все фото маршрута</button><button class="btn sm ghost" data-act="dl-stage" data-id="${placeStage()}">⬇ Только текущий участок</button><button class="btn sm ghost" data-act="cache-clear">🗑 Очистить кэш фото</button></div>
@@ -911,16 +972,6 @@
       <div class="credits">${PH.credits.map(c => `<a class="cr" href="${esc(c.url)}" target="_blank" rel="noopener"><span class="cr-th ${PH.cars[c.id] ? 'cr-car' : ''}" style="background-image:url('${th(c.id)}')"></span><span class="cr-m"><b>${esc(c.label)}</b><small>${esc(c.author)} · ${esc(c.lic)}</small><small class="cr-f">${esc(c.title)}</small></span></a>`).join('')}</div>
       <p class="muted small">Шрифты Manrope, Unbounded и Caveat — SIL Open Font License 1.1 (встроены в приложение).</p></section>`;
   }
-  const SQL = `create table if not exists yaris_sync (
-  id text primary key,
-  data jsonb not null,
-  updated_at timestamptz default now()
-);
-alter table yaris_sync enable row level security;
-create policy "yaris read"   on yaris_sync for select using (true);
-create policy "yaris insert" on yaris_sync for insert with check (true);
-create policy "yaris update" on yaris_sync for update using (true);`;
-
   // ---------- шторка-форма ----------
   function sheet(title, body, onSubmit, opts = {}) {
     const el = $('#sheet'); el.innerHTML = `<div class="sheet-bg" data-close></div><form class="sheet-p" novalidate><div class="sheet-grab"></div><div class="sheet-h"><h3>${title}</h3><button type="button" class="x" data-close aria-label="Закрыть">✕</button></div><div class="sheet-b">${body}</div><div class="sheet-f">${opts.del ? '<button type="button" class="btn danger ghost" data-del>Удалить</button>' : ''}<span class="sp"></span><button type="button" class="btn ghost" data-close>Отмена</button>${opts.hideOk ? '' : `<button type="submit" class="btn ${opts.danger ? 'danger' : 'go'}">${opts.ok || 'Сохранить'}</button>`}</div></form>`;
@@ -1051,75 +1102,35 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       (fd) => { if (!fd.name.trim()) return false; upsert('categories', Object.assign(c, { name: fd.name.trim(), icon: fd.icon || '•', group: fd.group, plan: num(fd.plan) })); commit(); },
       { del: isNew || ['fuel', 'to', 'wash'].includes(c.id) ? null : () => { if (live(state.expenses).some(e => e.cat === c.id)) return toast('Сначала перенесите расходы этой статьи'); softDelete('categories', c.id, 'Статья'); } }); }
 
-  // ---------- синхронизация: GitHub + пароль (AES-GCM / PBKDF2) ----------
+  // ---------- синхронизация: textdb.dev, ключ из пароля, обычный JSON ----------
   let syncTimer = null, syncing = false;
-  const tripP = () => null;
   const viewMode = () => false;
-  const syncOn = () => true; // публичный файл можно читать всегда, когда есть сеть и пароль сессии
+  const syncOn = () => !!tripPass();
   function syncClass() { return !syncOn() ? 'off' : syncing ? 'busy' : sync.error ? 'err' : !navigator.onLine ? 'offline' : 'ok'; }
-  function syncLabel() { if (!syncOn()) return 'Только на устройстве'; if (syncing) return 'Синхронизация…'; if (sync.error) return 'Ошибка: ' + sync.error; if (!navigator.onLine) return 'Офлайн — синхронизируем позже'; const t = sync.last ? new Date(sync.last).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : ''; return (viewMode() ? 'Просмотр · обновлено ' : 'Синхронизировано ') + t; }
+  function syncLabel() { if (!syncOn()) return 'Только на устройстве'; if (syncing) return 'Синхронизация…'; if (sync.error) return 'Ошибка: ' + sync.error; if (!navigator.onLine) return 'Офлайн — синхронизируем позже'; const t = sync.last ? new Date(sync.last).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : ''; return 'Синхронизировано ' + t; }
   function saveSync() { localStorage.setItem(SKEY, JSON.stringify(sync)); }
   function scheduleSync(ms) { if (!sync.auto || !tripPass()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(false), ms || 2500); }
-  function viewBanner() { if (!viewMode()) return ''; const T = trackPts(), last = T[T.length - 1];
-    return `<div class="view-banner"><span>👀 <b>Режим просмотра поездки.</b> ${last ? 'Последняя точка: ' + new Date(last.t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '.' : ''} Данные обновляются сами каждую минуту.</span><span class="btns"><button class="btn sm go" data-act="trk-last">🚙 Где сейчас</button><button class="btn sm ghost" data-act="sync-now">⟳</button><button class="btn sm ghost" data-act="trip-leave">Выйти</button></span></div>`; }
+  function viewBanner() { return ''; }
   async function syncNow(manual) {
     const pass = tripPass();
     if (!pass) { if (manual) toast('Сначала войдите по паролю'); return; }
     if (!navigator.onLine) { if (manual) toast('Нет интернета — данные сохранены на устройстве'); renderHero(); return; }
-    if (!YCLOUD || !YCLOUD.ok()) { if (manual) toast('Нужен браузер с WebCrypto (https или файл)'); return; }
+    if (!YCLOUD || !YCLOUD.get || !YCLOUD.ok()) { if (manual) toast('Синхронизация недоступна в этом браузере'); return; }
     if (syncing) return; syncing = true; renderHero();
     const before = JSON.stringify(state);
-    const repo = sync.repo || YCLOUD.DEF_REPO, file = sync.file || YCLOUD.DEF_FILE, pat = patGet();
-    const run = async (shaHint) => {
-      const rem = await YCLOUD.getFile(repo, file, pat);
-      let remoteState = null;
-      if (rem.text) {
-        try { const opened = await YCLOUD.open(rem.text, pass); remoteState = opened && opened.state; }
-        catch (e) { throw new Error('не удалось расшифровать файл — проверьте пароль'); }
-      }
-      if (remoteState) state = merge(state, remoteState);
-      if (!pat) { sync.sha = rem.sha; sync.bytes = rem.bytes || 0; return 'read'; }
-      const payload = await YCLOUD.seal({ v: 2, ts: now(), by: sync.device, state }, pass);
-      try {
-        const wr = await YCLOUD.putFile(repo, file, payload, shaHint || rem.sha, pat, 'Yaris: синхронизация поездки');
-        sync.sha = wr.sha; sync.bytes = wr.bytes;
-      } catch (e) {
-        if (e.conflict) {
-          const again = await YCLOUD.getFile(repo, file, pat);
-          if (again.text) { try { const opened = await YCLOUD.open(again.text, pass); if (opened && opened.state) state = merge(state, opened.state); } catch (er) { } }
-          const payload2 = await YCLOUD.seal({ v: 2, ts: now(), by: sync.device, state }, pass);
-          const wr = await YCLOUD.putFile(repo, file, payload2, again.sha, pat, 'Yaris: синхронизация после слияния');
-          sync.sha = wr.sha; sync.bytes = wr.bytes;
-        } else throw e;
-      }
-      return 'write';
-    };
     try {
-      const mode = await run(sync.sha);
+      const remote = await YCLOUD.get(pass);
+      if (remote && remote.state) state = merge(state, remote.state);
+      sync.bytes = await YCLOUD.put(pass, { v: 1, ts: now(), by: sync.device, state });
       sync.last = now(); sync.error = ''; persist(true); syncing = false; saveSync();
       if (JSON.stringify(state) !== before || manual) { poiCache = null; render(); } else renderHero();
-      if (manual) { toast(mode === 'read' ? 'Загружено с GitHub ✓' : 'Синхронизировано с GitHub ✓'); YS.ok(); }
+      if (manual) { toast('Синхронизировано ✓'); YS.ok(); }
     } catch (e) { syncing = false; sync.error = String(e.message || e).slice(0, 90); saveSync(); renderHero(); if (manual) { toast('Ошибка синхронизации: ' + sync.error); YS.err(); } if (ui.tab === 'settings') render(); }
   }
   window.addEventListener('online', () => { renderHero(); scheduleSync(); });
   window.addEventListener('offline', renderHero);
-  setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && (sync.auto || viewMode())) syncNow(false); }, 60000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && syncOn() && (sync.auto || viewMode())) syncNow(false); trackWatch(); });
-  function joinTrip(code) {
-    const p = YCLOUD && YCLOUD.parse(code); if (!p) { toast('Это не код поездки (должен начинаться с YT1. или YV1.)'); return false; }
-    if (p.mode === 'view' && !viewMode()) localStorage.setItem(KEY + '-own', JSON.stringify(state)); // сохраняем свои данные на время просмотра
-    sync.provider = 'textdb'; sync.trip = p.code; sync.error = ''; sync.last = 0; saveSync(); toast(p.mode === 'view' ? '👀 Подключено для просмотра' : '☁️ Подключено к поездке'); YS.ok(); syncNow(true); render(); return true;
-  }
-  function leaveTrip() { const wasView = viewMode(); sync.trip = ''; sync.error = ''; saveSync();
-    if (wasView) { const own = safeJSON(localStorage.getItem(KEY + '-own')); state = normalize(own); localStorage.removeItem(KEY + '-own'); persist(true); }
-    poiCache = null; render(); toast('Отключено от облака'); }
-  function shareTrip(view) {
-    const code = view ? YCLOUD.viewCode(sync.trip) : sync.trip; const http = location.protocol.startsWith('http');
-    const site = YCON && YCON.SITE, here = http ? location.origin + location.pathname.replace(/index\.html$/, '') : '';
-    const link = (here && site && here.startsWith(site)) || !site ? (here ? here + '#trip=' + code : '') : site + '#trip=' + code;
-    const txt = view ? `Следи за моей поездкой на Yaris Cross 🚙\n${link ? 'Открой: ' + link + '\n' : 'Открой файл yaris-tracker.html → Настройки → Облако → «Подключиться по коду» и вставь код:\n'}${code}` : `Код поездки Yaris (полный доступ, только для себя):\n${code}`;
-    if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) navigator.share({ text: txt }).catch(() => { }); else navigator.clipboard.writeText(txt).then(() => toast(view ? 'Скопировано — отправьте близким' : 'Код скопирован'), () => prompt('Скопируйте:', txt));
-  }
+  setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && sync.auto) syncNow(false); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && syncOn() && sync.auto) syncNow(false); trackWatch(); });
 
   // ---------- трек: точки GPS, пока приложение открыто + чек-ины ----------
   let trkWatch = null;
@@ -1162,11 +1173,11 @@ create policy "yaris update" on yaris_sync for update using (true);`;
   function lightbox(pid, i) {
     const p = poiById(pid) || PK.points.find(x => x.id === pid); const ph = phOf(p); if (!ph.length) return; i = (+i || 0) % ph.length;
     let el = $('#lightbox'); if (!el) { el = document.createElement('div'); el.id = 'lightbox'; } const host = document.fullscreenElement || document.webkitFullscreenElement || document.body; if (el.parentNode !== host) host.appendChild(el);
-    const x = ph[i], big = YCON.url(x[0], window.innerWidth > 1100 ? 1920 : 1280, x[4]);
-    el.innerHTML = `<div class="lb-bg" data-lb="x"></div><figure><img src="${esc(big)}" alt="${esc(p.name)}" data-f="${esc(x[0])}" data-w="${window.innerWidth > 1100 ? 1920 : 1280}"${x[4] ? ` data-ow="${x[4]}"` : ''}><figcaption><b>${esc(p.name)}</b>${x[3] ? ` <em>· ${esc(x[3])}</em>` : ''}<small>Фото: ${esc(x[1])} · ${esc(x[2])} · <a href="${YCON.page(x[0])}" target="_blank" rel="noopener">Commons ↗</a></small></figcaption></figure>
+    const x = ph[i], big = YCON.url(x[0], 960, x[4]);
+    el.innerHTML = `<div class="lb-bg" data-lb="x"></div><figure><img src="${esc(big)}" alt="${esc(p.name)}" data-f="${esc(x[0])}" data-w="960"${x[4] ? ` data-ow="${x[4]}"` : ''} loading="eager"><figcaption><b>${esc(p.name)}</b>${x[3] ? ` <em>· ${esc(x[3])}</em>` : ''}<small>Фото: ${esc(x[1])} · ${esc(x[2])} · <a href="${YCON.page(x[0])}" target="_blank" rel="noopener">Commons ↗</a></small></figcaption></figure>
       ${ph.length > 1 ? `<button class="lb-n lb-p" data-lb="p" aria-label="Назад">‹</button><button class="lb-n lb-nx" data-lb="n" aria-label="Вперёд">›</button><div class="lb-dots">${ph.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>` : ''}<button class="lb-x" data-lb="x" aria-label="Закрыть">✕</button>
       <button class="btn sm go lb-map" data-lb="m">🗺️ На карте</button>`;
-    el.classList.add('open'); el.dataset.pid = pid; el.dataset.i = i; YCON.fix(el); YCON.keep(YCON.rawUrl(x[0], window.innerWidth > 1100 ? 1920 : 1280, x[4]));
+    el.classList.add('open'); el.dataset.pid = pid; el.dataset.i = i; YCON.fix(el); YCON.keep(YCON.rawUrl(x[0], 960, x[4]));
     const im = $('img', el); im.onerror = () => { im.replaceWith(Object.assign(document.createElement('div'), { className: 'lb-na', textContent: navigator.onLine ? 'Фото не загрузилось' : 'Нет интернета — это фото ещё не скачано для офлайна' })); };
     el.onclick = (e) => { const b = e.target.closest('[data-lb]'); if (!b) return; const k = b.dataset.lb; if (k === 'x') { el.classList.remove('open'); return; } if (k === 'm') { el.classList.remove('open'); ui.poi = pid; ui.stage = poiStage(p); go('route'); return; } YS.soft(); lightbox(pid, (i + (k === 'n' ? 1 : ph.length - 1)) % ph.length); };
     let sx = null; el.ontouchstart = (e) => { sx = e.touches[0].clientX; }; el.ontouchend = (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 50 && ph.length > 1) lightbox(pid, (i + (dx < 0 ? 1 : ph.length - 1)) % ph.length); };
@@ -1175,7 +1186,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
   function photoUrls(points, sizes) { const out = []; points.forEach(p => phOf(p).forEach((x, k) => (sizes || [330, 960]).forEach(w => { if (k < 4) out.push(YCON.rawUrl(x[0], w, x[4])); }))); return out; }
   async function dlPhotos(points, label, heroStage) {
     if (!YCON) return; const urls = photoUrls(points);
-    if (heroStage) sceneList(heroStage).forEach(sc => { const I = sceneInfo(sc); if (I.f) urls.push(YCON.rawUrl(I.f, 1280)); else if (I.src && /^https?:/.test(I.src)) urls.push(I.src); });
+    if (heroStage) sceneList(heroStage).forEach(sc => { const I = sceneInfo(sc); if (I.f) urls.push(YCON.rawUrl(I.f, 960, I.ow || 0)); else if (I.src && /^(https?:|img\/)/.test(I.src)) urls.push(I.src.startsWith('img/') ? I.src : I.src); });
     toast(`⬇ ${label}: ${urls.length} фото…`);
     try { const r = await YCON.download(urls, (d, t) => { const el = $('#toast'); if (el && t) { el.innerHTML = `<span>⬇ ${esc(label)}: ${d}/${t}</span>`; el.classList.add('show'); } });
       toast(`✓ ${label}: сохранено ${r.ok} (${(r.bytes / 1048576).toFixed(1)} МБ)${r.already ? `, уже было ${r.already}` : ''}${r.fail ? `, ошибок ${r.fail}` : ''}`); YS.ok(); if (ui.tab === 'settings') render(); }
@@ -1197,7 +1208,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
     download(`yaris-rashody-${today()}.csv`, '\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
   }
   function importFile(file) {
-    const rd = new FileReader(); rd.onload = () => { const data = safeJSON(rd.result); if (!data || (data.schema !== 2 && data.schema !== 3)) return toast('Это не файл Yaris Trip');
+    const rd = new FileReader(); rd.onload = () => { const data = safeJSON(rd.result); if (!data || (data.schema !== 2 && data.schema !== 3 && data.schema !== 4)) return toast('Это не файл Yaris Trip');
       sheet('Импорт данных', `<p>Файл: <b>${esc(file.name)}</b><br>${live(data.expenses || []).length} расходов, ${live(data.fuel || []).length} заправок.</p><label class="sw-row"><input type="radio" name="mode" value="merge" checked> <span><b>Объединить</b> — добавить новое и обновить изменённое (рекомендуется)</span></label><label class="sw-row"><input type="radio" name="mode" value="replace"> <span><b>Заменить</b> — стереть данные на этом устройстве</span></label>`,
         (fd) => { state = fd.mode === 'replace' ? normalize(data) : merge(state, data); commit('Импортировано'); }, { ok: 'Импортировать', noFocus: true }); };
     rd.readAsText(file);
@@ -1205,13 +1216,13 @@ create policy "yaris update" on yaris_sync for update using (true);`;
 
   // ---------- демо ----------
   function loadDemo() {
-    const PST = { 'Владивосток': 'vlad', 'Хабаровск': 'khab', 'Белогорск': 'blag', 'Благовещенск': 'blag', 'Сковородино': 'chita', 'Могоча': 'chita', 'Чита': 'chita', 'Улан-Удэ': 'uude', 'Байкал': 'baikal', 'Слюдянка': 'baikal' };
+    const PST = { 'вылет из Барнаула': 'out', 'Владивосток': 'vlad', 'Хабаровск': 'khab', 'Белогорск': 'blag', 'Благовещенск': 'blag', 'Сковородино': 'chita', 'Могоча': 'chita', 'Чита': 'chita', 'Улан-Удэ': 'uude', 'Байкал': 'baikal', 'Слюдянка': 'baikal' };
     const E = (date, cat, desc, amount, cur, place) => { const r = cur === 'RUB' ? 1 : rate(cur); return touch({ id: uid(), demo: true, date, cat, desc: '[демо] ' + desc, amount, cur, rate: r, rub: Math.round(amount * r), place: place || '', stage: PST[place] || '' }); };
     const ex = [E('2027-03-18', 'lot', 'Лот USS Tokyo, Z Adventure гибрид', 2235000, 'JPY'), E('2027-03-18', 'aucfee', 'Аукционный сбор', 20000, 'JPY'), E('2027-03-19', 'agent', 'Комиссия агента', 50000, 'JPY'), E('2027-03-20', 'bank', 'SWIFT перевод + комиссия банка', 14500, 'RUB'),
       E('2027-03-22', 'jpdeliv', 'Доставка до порта Тояма', 15000, 'JPY'), E('2027-06-30', 'jpstore', 'Стоянка в Японии 3 мес. (ждём проходную)', 30000, 'JPY'), E('2027-07-10', 'freight', 'Фрахт Тояма → Владивосток', 900, 'USD'),
       E('2027-07-20', 'duty', 'Пошлина (3–5 лет)', 229000, 'RUB', 'Владивосток'), E('2027-07-20', 'util', 'Утильсбор', 5200, 'RUB', 'Владивосток'), E('2027-07-20', 'customsfee', 'Таможенный сбор', 12000, 'RUB', 'Владивосток'),
       E('2027-07-21', 'broker', 'Брокер', 8000, 'RUB', 'Владивосток'), E('2027-07-22', 'sbkts', 'СБКТС + ЭПТС', 12000, 'RUB', 'Владивосток'), E('2027-07-22', 'svh', 'СВХ 5 дней', 7500, 'RUB', 'Владивосток'),
-      E('2027-07-19', 'flight', 'Перелёт Барнаул → Владивосток', 23800, 'RUB'), E('2027-07-23', 'osago', 'ОСАГО', 7600, 'RUB', 'Владивосток'), E('2027-07-15', 'ozon', 'Плёнка, коврики, ароматизатор (Озон)', 9800, 'RUB', 'Владивосток'),
+      E('2027-07-19', 'flight', 'Перелёт Барнаул → Владивосток', 23800, 'RUB', 'вылет из Барнаула'), E('2027-07-23', 'osago', 'ОСАГО', 7600, 'RUB', 'Владивосток'), E('2027-07-15', 'ozon', 'Плёнка, коврики, ароматизатор (Озон)', 9800, 'RUB', 'Владивосток'),
       E('2027-07-23', 'hotel', 'Хостел у вокзала', 3200, 'RUB', 'Владивосток'), E('2027-07-23', 'food', 'Гребешок и краб на Спортивной гавани', 2900, 'RUB', 'Владивосток'), E('2027-07-24', 'hotel', 'Гостиница', 3900, 'RUB', 'Хабаровск'),
       E('2027-07-24', 'food', 'Уха из сазана', 1600, 'RUB', 'Хабаровск'), E('2027-07-25', 'food', 'Китайский ужин с видом на Хэйхэ', 2100, 'RUB', 'Благовещенск'), E('2027-07-25', 'hotel', 'Гостиница на набережной', 4200, 'RUB', 'Благовещенск'),
       E('2027-07-26', 'hotel', 'Мотель на трассе', 2500, 'RUB', 'Сковородино'), E('2027-07-27', 'hotel', 'Мотель', 2300, 'RUB', 'Могоча'), E('2027-07-28', 'food', 'Позы в Чите', 950, 'RUB', 'Чита'), E('2027-07-28', 'hotel', 'Гостиница', 3600, 'RUB', 'Чита'),
@@ -1221,7 +1232,6 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       .map(r => touch({ id: uid(), demo: true, date: r[1], odo: odo0 + r[2], liters: r[3], price: r[4], total: Math.round(r[3] * r[4] * 100) / 100, full: r[5], station: '[демо] ' + r[6], stage: PST[r[6]] || '' }));
     const sv = [touch({ id: uid(), demo: true, date: '2027-07-22', odo: odo0, kind: 'oil', desc: '[демо] Масло 0W-16 + фильтр перед перегоном', cost: 4800 }), touch({ id: uid(), demo: true, date: '2027-07-28', odo: odo0 + 2860, kind: 'wash', desc: '[демо] Мойка после трассы', cost: 700 })];
     state.expenses.push(...ex); state.fuel.push(...fu); state.service.push(...sv);
-    const r = state.reminders.find(x => x.id === 'oil'); if (r && !r.lastKm) { r.lastKm = odo0; touch(r); }
     const doneIds = []; stagesSorted().slice(0, 6).forEach(s => { if (!s.done) { s.done = true; touch(s); doneIds.push(s.id); } });
     Object.assign(state.settings, { demoDone: doneIds }); if (!state.settings.car.odo) state.settings.car.odo = odo0; touch(state.settings);
     commit('Загружены демо-данные');
@@ -1241,13 +1251,10 @@ create policy "yaris update" on yaris_sync for update using (true);`;
     if (!a) return toast('Введите новый пароль');
     if (a !== b) return toast('Пароли не совпадают');
     if (a.length < 4) return toast('Слишком короткий пароль');
-    const old = tripPass();
     localStorage.setItem(PKEY, await passHash(a));
     sessionStorage.setItem('yaris-pass', a); sessionStorage.setItem('yaris-unlocked', '1');
-    if (patGet() && old && YCLOUD) {
-      try { await syncNow(false); toast('Пароль сменён, файл на GitHub перешифрован'); }
-      catch (e) { toast('Пароль на устройстве сменён, облако не перешифровалось: ' + e.message); return; }
-    } else toast('Пароль сменён на этом устройстве');
+    try { await syncNow(false); toast('Пароль сменён. Телефоны синхронизируются, если на них ввести новый пароль'); }
+    catch (e) { toast('Пароль на устройстве сменён, облако не обновилось: ' + e.message); }
   }
   function bindGate() {
     const g = $('#gate'); if (!g) return;
@@ -1266,7 +1273,6 @@ create policy "yaris update" on yaris_sync for update using (true);`;
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-tab],[data-act],[data-filter],[data-map],[data-color],[data-themem],[data-preview],[data-prov]'); if (!t || t.closest('#sheet .sheet-p') && !t.dataset.act) return;
     if (!['lightbox', 'scene-next'].includes(t.dataset.act)) YS.tap(); helloOnce();
-    if (t.dataset.prov) { sync.provider = 'github'; saveSync(); render(); return; }
     if (t.dataset.tab) { if (mapFsOn()) mapFs(false); go(t.dataset.tab); if (t.dataset.sub) setTimeout(() => { const el = $('#' + t.dataset.sub); el && el.scrollIntoView({ behavior: 'smooth' }); }, 80); return; }
     if (t.dataset.filter) { ui.filter = t.dataset.filter; render(); return; }
     if (t.dataset.map) { ui.mapMode = t.dataset.map; render(); return; }
@@ -1297,13 +1303,8 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       'dl-stage': () => { const pts = allPois().filter(p => poiStage(p) === id && phOf(p).length); dlPhotos(pts, 'Участок «' + ((state.stages.find(x => x.id === id) || {}).name || id) + '»', id); },
       'dl-all': () => { const pts = allPois().filter(p => phOf(p).length); dlPhotos(pts, 'Весь маршрут'); stagesSorted().forEach(st => sceneList(st.id)); },
       'cache-clear': async () => { if (!confirm('Удалить скачанные фото? Их можно будет загрузить снова при наличии интернета.')) return; await YCON.clear(); toast('Кэш фото очищен'); render(); },
-      'trip-create': () => toast('Данные теперь хранятся на GitHub — см. настройки'),
-      'trip-join': () => toast('Достаточно пароля входа и кнопки синхронизации'),
-      'trip-leave': () => toast('Локальные данные всегда на устройстве. Ключ GitHub можно удалить в настройках.'),
       'share-view': () => { const u = (YCON && YCON.SITE) || location.href.split('#')[0]; navigator.clipboard.writeText(u).then(() => toast('Ссылка на приложение скопирована. Пароль сообщите отдельно.'), () => toast(u)); },
-      'share-full': () => toast('Пароль входа сообщите лично. Ключ GitHub не пересылайте без нужды.'),
-      'pat-save': () => { const v = ($('#gh-pat') || {}).value || ''; if (!v.trim()) return toast('Вставьте ключ'); patSet(v); toast('Ключ GitHub сохранён только на этом устройстве'); render(); },
-      'pat-clear': () => { patSet(''); toast('Ключ удалён с устройства'); render(); },
+      'share-full': () => toast('Сообщите пароль входа лично — по нему второй телефон подключится сам.'),
       'pass-change': () => changePass(),
       'map-fs': () => mapFs(!mapFsOn()), 'map-info-x': () => { closeMapInfo(); ui.poi = null; mapSelKey = selKey(); },
       'list-toggle': () => { ui.listOpen = !ui.listOpen; const lay = $('#map-layout'), rail = $('#route-rail');
@@ -1332,7 +1333,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       'demo': loadDemo, 'demo-off': demoOff,
       'clear': () => { if (!confirm('Удалить все ваши расходы, заправки и записи ТО? Это нельзя отменить (сделайте экспорт JSON).')) return; ['expenses', 'fuel', 'service'].forEach(k => state[k].forEach(x => { if (!x.deleted) { x.deleted = true; touch(x); } })); stagesSorted().forEach(s => { if (s.done) { s.done = false; touch(s); } }); commit('Данные очищены'); },
       'export-json': () => download(`yaris-trip-${today()}.json`, JSON.stringify(state), 'application/json'), 'export-csv': exportCSV, 'import': () => $('#file-in').click(),
-      'sync-now': () => syncNow(true), 'gen-code': () => { sync.code = 'yaris-' + uid() + uid().slice(0, 6); saveSync(); render(); },
+      'sync-now': () => syncNow(true),
       'share-code': () => { const txt = `Yaris Trip — синхронизация\nURL: ${sync.url}\nKey: ${sync.key}\nКод поездки: ${sync.code}`; if (navigator.share) navigator.share({ text: txt }).catch(() => { }); else navigator.clipboard.writeText(txt).then(() => toast('Скопировано — отправьте подруге')); },
       'copy-sql': () => navigator.clipboard.writeText(SQL).then(() => toast('SQL скопирован')),
       'rates-cbr': () => updateRates(true),
@@ -1370,7 +1371,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || reloaded) return; if ($('#sheet.open')) { toast('Доступно обновление — оно применится при следующем открытии'); return; } reloaded = true; sessionStorage.setItem('yaris-updated', '1'); location.reload(); });
   }
 
-  window.YarisApp = { get state() { return state; }, get map() { return map; }, render, fuelStats, totals, merge, loadDemo };
+  window.YarisApp = { get state() { return state; }, get map() { return map; }, render, fuelStats, totals, merge, loadDemo, showPoiOnMap };
   tick(); setInterval(tick, 15000);
   const onScroll = () => { document.body.classList.toggle('scrolled', window.scrollY > 40); }; window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
   // лёгкий параллакс фото и машины от курсора (только мышь)
@@ -1424,21 +1425,21 @@ create policy "yaris update" on yaris_sync for update using (true);`;
     catch (err) { if (manual) toast('Не удалось обновить справочник'); }
   }
   function quickSheet() {
-    const cloud = syncOn(), write = cloud && tripP() && tripP().mode === 'write';
+    const cloud = syncOn();
     sheet('Обновление и сервер', `
       <div class="qsync">
         <div class="qsync-r"><div><b>💱 Курс валют ЦБ РФ</b><small>${cache.ratesAt ? 'Обновлён ' + ago(cache.ratesAt) : 'Ещё не запрашивали'}${state.settings.rates.JPY ? ' · 100 ¥ = ' + (state.settings.rates.JPY * 100).toFixed(2).replace('.', ',') + ' ₽' : ''}</small></div><button type="button" class="btn go sm" data-act="rates-cbr">Обновить курс</button></div>
-        <div class="qsync-r"><div><b>☁️ Облако</b><small>${cloud ? (syncing ? 'Идёт обмен…' : 'Последний обмен: ' + ago(sync.last)) + (sync.error ? ' · ошибка: ' + esc(sync.error) : '') : 'Не подключено — создайте поездку в настройках'}</small></div>
-          ${cloud ? `<div class="btns">${write ? '<button type="button" class="btn sm" data-act="sync-now">⬆ Отправить на сервер</button>' : ''}<button type="button" class="btn sm go" data-act="sync-now">☁️ Синхронизировать сейчас</button></div>` : '<button type="button" class="btn sm" data-act="goto-cloud">Открыть настройки облака</button>'}</div>
+        <div class="qsync-r"><div><b>☁️ Облако</b><small>${cloud ? (syncing ? 'Идёт обмен…' : (sync.last ? 'Последний обмен: ' + ago(sync.last) : 'Ещё не синхронизировали')) + (sync.error ? ' · ошибка: ' + esc(sync.error) : '') : 'Войдите по паролю — оба телефона синхронизируются сами'}</small></div>
+          ${cloud ? `<div class="btns"><button type="button" class="btn sm go" data-act="sync-now">☁️ Синхронизировать сейчас</button></div>` : '<button type="button" class="btn sm" data-act="goto-cloud">Открыть настройки</button>'}</div>
         <div class="qsync-r"><div><b>📦 Данные маршрута</b><small>Места, описания и факты этапов. ${cache.packAt ? 'Обновлены ' + ago(cache.packAt) : 'Сейчас встроена сборка ' + esc(PK.built || 'v4')}</small></div><button type="button" class="btn sm" data-act="update-pack">Обновить данные</button></div>
       </div>`, () => true, { noFocus: true, hideOk: true });
   }
   function resetAllForm() {
-    const cloud = syncOn() && tripP() && tripP().mode === 'write';
+    const cloud = syncOn();
     sheet('Сбросить всё', `
       <p>Будут стёрты <b>все данные на этом устройстве</b>: траты, заправки, трек, дневник, настройки, кэш фото и служебные записи. Это нельзя отменить.</p>
       <div class="btns"><button type="button" class="btn" data-act="export-json">⬇ Сначала сохранить копию JSON</button></div>
-      ${cloud ? '<label class="sw-row"><input type="checkbox" name="cloud"> <span>Также удалить данные этой поездки <b>в облаке</b></span></label><p class="muted small">По умолчанию облако не трогаем — на другом телефоне записи останутся.</p>' : '<p class="muted small">Облако не подключено с правом записи — сброс только на этом устройстве.</p>'}
+      ${cloud ? '<label class="sw-row"><input type="checkbox" name="cloud"> <span>Также удалить данные этой поездки <b>в облаке</b></span></label><p class="muted small">По умолчанию облако не трогаем — на другом телефоне записи останутся.</p>' : '<p class="muted small">Сброс только на этом устройстве.</p>'}
       <label class="fld"><span>Чтобы подтвердить, введите слово <b>СБРОС</b> заглавными буквами</span><input name="phrase" autocomplete="off" placeholder="СБРОС"></label>
     `, (fd) => { if ((fd.phrase || '').trim() !== 'СБРОС') { toast('Введите слово СБРОС заглавными буквами'); return false; }
       if (!confirm('Точно сбросить всё на этом устройстве? Окно закроется и приложение перезапустится.')) return false;
@@ -1447,9 +1448,9 @@ create policy "yaris update" on yaris_sync for update using (true);`;
   async function doReset(opts) {
     toast('Сбрасываю…');
     try {
-      if (opts && opts.cloud && tripP() && tripP().mode === 'write') {
-        const empty = { schema: 3, settings: { id: 'settings', budget: 2000000, rates: {}, updatedAt: now() }, expenses: [], fuel: [], service: [], stages: [], pois: [], categories: [], reminders: [], track: [], diary: [] };
-        try { if (YCLOUD && patGet() && tripPass()) { const rem = await YCLOUD.getFile(sync.repo || YCLOUD.DEF_REPO, sync.file || YCLOUD.DEF_FILE, patGet()); const payload = await YCLOUD.seal({ v: 2, ts: now(), by: sync.device, state: empty }, tripPass()); await YCLOUD.putFile(sync.repo || YCLOUD.DEF_REPO, sync.file || YCLOUD.DEF_FILE, payload, rem.sha, patGet(), 'Yaris: очистка облака'); } } catch (e) { toast('Облако не очистилось: ' + e.message + '. Сбрасываю только устройство.'); }
+      if (opts && opts.cloud && tripPass() && YCLOUD && YCLOUD.put) {
+        const empty = { schema: 4, settings: { id: 'settings', budget: 2000000, rates: {}, updatedAt: now() }, expenses: [], fuel: [], service: [], stages: [], pois: [], categories: [], reminders: [], track: [], diary: [] };
+        try { await YCLOUD.put(tripPass(), { v: 1, ts: now(), by: sync.device, state: empty }); } catch (e) { toast('Облако не очистилось: ' + e.message + '. Сбрасываю только устройство.'); }
       }
       if (YCON && YCON.clear) await YCON.clear();
       if (typeof caches !== 'undefined') { const ks = await caches.keys(); await Promise.all(ks.filter(k => /^yaris-/.test(k)).map(k => caches.delete(k))); }
@@ -1462,9 +1463,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
   function renderSoundBtn() { const b = $('[data-act=sound-toggle]'); if (b) { b.textContent = YS.muted ? '🔇' : '🔊'; b.title = YS.muted ? 'Звуки выключены' : 'Звуки включены'; } }
   let helloDone = false; function helloOnce() { if (helloDone) return; helloDone = true; if (!sessionStorage.getItem('yaris-hello')) { sessionStorage.setItem('yaris-hello', 1); YS.hello(); } }
   document.addEventListener('pointerdown', helloOnce, { once: true });
-  // ссылка вида …#trip=YV1.… — подключиться к поездке
-  (() => { const m = location.hash.match(/trip=((?:YT1|YV1)\.[a-f0-9]{32}\.[A-Za-z0-9_-]{43})/); if (!m) return; history.replaceState(null, '', location.pathname + '#overview'); ui.tab = 'overview';
-    if (sync.trip === m[1]) return; setTimeout(() => { if (confirm(m[1].startsWith('YV1') ? 'Открыть поездку для просмотра (история, трек, где сейчас)?' : 'Подключить эту поездку с полным доступом?')) joinTrip(m[1]); }, 300); })();
+  // старые ссылки #trip=YT1./YV1. больше не подключают поездку — достаточно общего пароля
   // фоновая смена пейзажей участка на главной (каждые 25 с), если не просили «меньше движения»
   setInterval(() => { if (ui.tab !== 'overview' || document.visibilityState !== 'visible' || !navigator.onLine || $('#sheet.open') || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return; if (ui.sceneT && now() - ui.sceneT < 40000) return;
     const id = state.settings.placeTheme ? placeStage() : 'vlad', L0 = sceneList(id); if (L0.length < 2) return; ui.alt = ui.alt || {}; ui.alt[id] = (L0.indexOf(lastScene) + 1) % L0.length; applyTheme(); }, 25000);
