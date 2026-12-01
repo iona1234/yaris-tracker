@@ -78,9 +78,22 @@
   }
   async function clear() { if (!hasCache()) return; await caches.delete(CN); cachedSet = new Set(); blobs.forEach(u => URL.revokeObjectURL(u)); blobs.clear(); }
   // удалённый контент-пакет (если задан базовый URL зеркала с pack.json) — новее встроенного?
-  async function remotePack() {
-    const b = (localStorage.getItem(BKEY) || '').trim(); if (!b || !navigator.onLine) return null;
-    try { const u = b.replace(/img\/?$|thumb\/?$/, '') + 'pack.json'; const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) return null; const j = await r.json(); return j && j.points && (j.built || '') > (PK.built || '') ? j : null; } catch (e) { return null; }
+  async function remotePack(force) {
+    if (!navigator.onLine) return null;
+    const urls = [];
+    const b = (localStorage.getItem(BKEY) || '').trim();
+    if (b) urls.push(b.replace(/img\/?$|thumb\/?$/, '') + (b.endsWith('pack.json') ? '' : (b.endsWith('/') ? '' : '/') + 'pack.json').replace(/\/pack\.jsonpack/, '/pack'));
+    // всегда пробуем пакет с сайта приложения
+    if (SITE) urls.push(SITE + 'content/pack.json');
+    const seen = new Set();
+    for (const u of urls) {
+      const url = u.replace(/([^:]\/)+\//g, '$1/'); if (seen.has(url)) continue; seen.add(url);
+      try { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) continue; const j = await r.json();
+        if (j && j.points && j.points.length && (force || (j.built || '') >= (PK.built || ''))) return j; } catch (e) { }
+    }
+    return null;
   }
-  window.YCON = { url, rawUrl, commons, SITE, MIR, page, fix, keep, photos, stagePhotos, download, stats, clear, remotePack, get base() { return base(960); }, setBase(v) { if (v) localStorage.setItem(BKEY, v.trim()); else localStorage.removeItem(BKEY); cachedSet = null; }, DEF, CN, pack: PK };
+  function applyPack(j) { if (!j || !j.points) return false; Object.keys(PK).forEach(k => { if (!(k in j)) delete PK[k]; }); Object.assign(PK, j); window.YPACK = PK; try { localStorage.setItem('yaris-pack', JSON.stringify({ built: j.built, at: Date.now() })); } catch (e) { } return true; }
+  try { const saved = JSON.parse(localStorage.getItem('yaris-pack') || 'null'); if (saved && saved.built && saved.built > (PK.built || '')) { /* метаданные; полный пакет слишком большой для LS — берём с сайта при updatePack */ } } catch (e) { }
+  window.YCON = { url, rawUrl, commons, SITE, MIR, page, fix, keep, photos, stagePhotos, download, stats, clear, remotePack, applyPack, get base() { return base(960); }, setBase(v) { if (v) localStorage.setItem(BKEY, v.trim()); else localStorage.removeItem(BKEY); cachedSet = null; }, DEF, CN, pack: PK };
 })();

@@ -150,10 +150,33 @@
       ${p.what ? `<p class="pp-what">${esc(p.what)}</p>` : ''}${p.tip || p.desc ? `<p class="pp-tip">💡 ${esc(p.tip || p.desc)}</p>` : ''}${p.food ? `<p>🍽️ ${esc(p.food)}</p>` : ''}
       ${info ? `<div class="pp-info">${info}</div>` : ''}${p.approx ? '<div class="pp-s">⚠️ Точка на карте приблизительная (по описанию в видео)</div>' : ''}
       ${p.src && p.src.length ? `<div class="pp-src">Источник: ${srcLinks(p)}</div>` : ''}${cr}
-      <div class="pp-a"><button class="btn sm ${p.visited ? '' : 'ghost'}" data-act="visit-poi" data-id="${p.id}">${p.visited ? '✓ Были' : '○ Были'}</button><a class="btn sm ghost" target="_blank" rel="noopener" href="https://yandex.ru/maps/?pt=${p.lng},${p.lat}&z=15&l=map">Яндекс ↗</a>${full ? '' : `<button class="btn sm ghost" data-act="poi-more" data-id="${p.id}">Подробнее</button>`}${p.builtin ? `<button class="btn sm ghost" data-act="hide-poi" data-id="${p.id}">Скрыть</button>` : `<button class="btn sm ghost" data-act="edit-poi" data-id="${p.id}">✎</button>`}</div></div>`; }
+      <div class="pp-a"><button class="btn sm ${p.visited ? '' : 'ghost'}" data-act="visit-poi" data-id="${p.id}">${p.visited ? '✓ Были' : '○ Были'}</button>${mapLinks(p.lat, p.lng, p.name)}${full ? '' : `<button class="btn sm ghost" data-act="poi-more" data-id="${p.id}">Подробнее</button>`}${p.builtin ? `<button class="btn sm ghost" data-act="hide-poi" data-id="${p.id}">Скрыть</button>` : `<button class="btn sm ghost" data-act="edit-poi" data-id="${p.id}">✎</button>`}</div></div>`; }
+  const mapLinks = (lat, lng, name) => {
+    if (!isFinite(lat) || !isFinite(lng)) return '';
+    const q = encodeURIComponent(name || (lat + ',' + lng));
+    return `<a class="btn sm ghost" target="_blank" rel="noopener" href="https://yandex.ru/maps/?pt=${lng},${lat}&z=16&l=map">Яндекс ↗</a><a class="btn sm ghost" target="_blank" rel="noopener" href="https://2gis.ru/geo/${lng},${lat}?query=${q}">2ГИС ↗</a>`;
+  };
+  const ago = (t) => { if (!t) return 'ещё не было'; const m = Math.round((now() - t) / 6e4); if (m < 1) return 'только что'; if (m < 60) return m + ' мин назад'; const h = Math.round(m / 60); if (h < 24) return h + ' ч назад'; return new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+  function nearPois(p, n) { return allPois().filter(x => x.id !== p.id && isFinite(x.lat)).map(x => ({ x, d: hav(p.lat, p.lng, x.lat, x.lng) })).filter(o => o.d < 45).sort((a, b) => a.d - b.d).slice(0, n || 5); }
+  function mapInfoHTML(p) {
+    const L = LAYERS[p.layer] || LAYERS.user, ph = phOf(p);
+    const info = p.info ? Object.entries(p.info).filter(([, v]) => v).map(([k, v]) => `<span>${{ hours: '🕘', price: '💳', phone: '☎️' }[k] || 'ℹ️'} ${esc(v)}</span>`).join('') : '';
+    const st = poiStage(p), sn = st && (state.stages.find(x => x.id === st) || {}).name;
+    const near = nearPois(p, 5);
+    const cr = ph.length ? `<div class="pp-cr">Фото: ${Array.from(new Set(ph.slice(0, 4).map(x => x[1] + ' · ' + x[2]))).map(esc).join('; ')} — <a href="${YCON.page(ph[0][0])}" target="_blank" rel="noopener">Wikimedia Commons</a></div>` : '';
+    const hero = ph.length ? `<div class="mi-hero">${ph.slice(0, 5).map((x, i) => `<button type="button" class="mi-ph ${i ? '' : 'main'}" data-act="lightbox" data-id="${p.id}" data-i="${i}" aria-label="Фото ${i + 1}">${imgTag(x, i ? 330 : 1280, p.name)}${x[3] ? `<em>${esc(x[3])}</em>` : ''}</button>`).join('')}</div>` : '';
+    return `<div class="mi-body"><div class="mi-kicker"><span class="pp-ic" style="--lc:${L.color}">${L.icon}</span><span>${esc(L.name)}</span>${p.km != null ? `<span>км ${C.fmt(p.km)}</span>` : ''}${p.off > 3 ? `<span>${C.fmt(Math.round(p.off))} км от трассы</span>` : ''}${sn ? `<button class="st-chip" data-act="goto-stage" data-id="${st}">${esc(sn.split(' (')[0])}</button>` : ''}</div>
+      <h2 class="mi-title">${esc(p.name)}</h2><div class="mi-maps">${mapLinks(p.lat, p.lng, p.name)}</div>${hero}
+      ${p.must ? `<div class="pp-must">⛽ Обязательно заправиться${p.next ? `: до следующей АЗС ≈${C.fmt(p.next)} км` : ''}</div>` : ''}
+      ${p.what ? `<p class="pp-what">${esc(p.what)}</p>` : ''}${p.tip || p.desc ? `<p class="pp-tip">💡 ${esc(p.tip || p.desc)}</p>` : ''}${p.food ? `<p>🍽️ ${esc(p.food)}</p>` : ''}
+      ${info ? `<div class="pp-info">${info}</div>` : ''}${p.approx ? '<div class="pp-s">⚠️ Точка на карте приблизительная (по описанию в видео)</div>' : ''}
+      ${near.length ? `<div class="mi-near"><h4>Рядом по трассе</h4>${near.map(o => `<button class="na-i" data-act="sel-poi" data-id="${o.x.id}"><span>${(LAYERS[o.x.layer] || LAYERS.user).icon}</span><b>${esc(o.x.name)}</b><small>${o.d < 1 ? Math.round(o.d * 1000) + ' м' : C.fmt(Math.round(o.d)) + ' км'}</small></button>`).join('')}</div>` : ''}
+      ${p.src && p.src.length ? `<div class="pp-src">Источник: ${srcLinks(p)}</div>` : ''}${cr}
+      <div class="pp-a mi-acts"><button class="btn ${p.visited ? '' : 'ghost'}" data-act="visit-poi" data-id="${p.id}">${p.visited ? '✓ Были здесь' : '○ Отметить: были'}</button>${mapLinks(p.lat, p.lng, p.name)}${p.builtin ? `<button class="btn sm ghost" data-act="hide-poi" data-id="${p.id}">Скрыть</button>` : `<button class="btn sm ghost" data-act="edit-poi" data-id="${p.id}">✎</button>`}<button class="btn sm ghost" data-act="poi-more" data-id="${p.id}">К этапу ↓</button></div></div>`;
+  }
 
   // ---------- тема ----------
-  const ui = { tab: (location.hash || '#overview').slice(1), filter: 'all', q: '', stage: null, poi: null, mapMode: 'map', pickPoi: null, mapView: null };
+  const ui = { tab: (location.hash || '#overview').slice(1), filter: 'all', q: '', stage: null, poi: null, mapMode: 'map', pickPoi: null, mapView: null, listOpen: window.innerWidth >= 1100 };
   if (!['overview', 'expenses', 'charts', 'fuel', 'route', 'car', 'settings'].includes(ui.tab)) ui.tab = 'overview';
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
   const isDark = () => state.settings.themeMode === 'dark' || (state.settings.themeMode === 'auto' && mq.matches);
@@ -279,8 +302,11 @@
     $('#spec-chips').innerHTML = [c.grade, c.fuel, c.year && (c.month ? String(c.month).padStart(2, '0') + '/' : '') + c.year, c.chassis].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
     const pct = Math.min(100, t.all / (state.settings.budget || 1) * 100);
     $('#hero-budget').innerHTML = `<div class="hb-row"><span>Потрачено</span><b>${rub(t.all)}</b></div><div class="bar-track"><div class="bar-fill ${t.all > state.settings.budget ? 'over' : ''}" style="width:${pct}%"></div></div><div class="hb-row small"><span>из ${rub(state.settings.budget)}</span><span>${t.all > state.settings.budget ? 'перерасход ' + rub(t.all - state.settings.budget) : 'осталось ' + rub(state.settings.budget - t.all)}</span></div>`;
-    $('#sync-dot').className = 'sync-dot ' + syncClass();
-    $('#sync-dot').title = syncLabel();
+    const dot = $('#sync-dot'), pill = $('#sync-pill-t'), wrap = $('#sync-pill');
+    if (dot) { dot.className = 'sync-dot ' + syncClass(); dot.title = syncLabel(); }
+    if (pill) pill.textContent = !navigator.onLine ? 'Офлайн' : syncing ? 'Синхронизация…' : sync.error ? 'Ошибка' : syncOn() ? (sync.last ? 'Синхр. ' + ago(sync.last) : 'Облако') : 'На устройстве';
+    if (wrap) wrap.title = syncLabel() + (cache.ratesAt ? ' · курс ' + ago(cache.ratesAt) : '');
+    wrap && wrap.classList.toggle('busy', !!syncing); wrap && wrap.classList.toggle('err', !!sync.error);
     document.body.classList.toggle('hero-compact', ui.tab !== 'overview'); document.body.dataset.view = ui.tab;
   }
   let renderPending = false;
@@ -526,13 +552,45 @@
       ${Object.entries(OVER).map(([k, L]) => { const n = k === 'spend' ? spends().filter(x => x.geo).length : live(state.track).length; return `<button class="lchip ov ${layerOn(k) ? 'on' : ''}" data-act="layer" data-id="${k}" style="--lc:${L.color}" aria-pressed="${layerOn(k)}"><span>${L.icon}</span>${L.short}<b>${n}</b></button>`; }).join('')}
       <button class="lchip all" data-act="layers-all">${LORDER.every(layerOn) ? 'Скрыть все' : 'Все слои'}</button></div>`;
   }
+  function keyPois() {
+    return allPois().filter(p => isFinite(p.lat) && (p.pk || p.must || p.layer === 'sleep' || p.layer === 'user')).sort((a, b) => (a.km == null ? 1e9 : a.km) - (b.km == null ? 1e9 : b.km));
+  }
+  function routeListHTML() {
+    const st = stagesSorted(), here = geoFresh() ? ui.geo : null, keys = keyPois();
+    let n = 0;
+    const rows = st.map((s, i) => {
+      const pts = keys.filter(p => poiStage(p) === s.id);
+      const on = (here && here.stage === s.id) || ui.stage === s.id;
+      return `<li class="rr-st ${s.done ? 'done' : ''} ${on ? 'on' : ''} ${ui.stage === s.id ? 'sel' : ''}" data-act="sel-stage" data-id="${s.id}" style="--tc:${D.THEMES[s.theme].accent}">
+        <button class="rr-sh" data-act="sel-stage" data-id="${s.id}"><span class="rr-n">${s.done ? '✓' : (i + 1)}</span><span class="rr-t"><b>${esc(s.name)}</b><small>${i ? 'км ' + C.fmt(s.km) : 'старт'}${here && here.stage === s.id ? ' · вы здесь' : ''}</small></span></button>
+        ${pts.length ? `<ol class="rr-pts">${pts.map(p => { n++; const L = LAYERS[p.layer] || LAYERS.user; return `<li class="${ui.poi === p.id ? 'sel' : ''} ${p.visited ? 'vis' : ''}" data-act="list-poi" data-id="${p.id}"><i>${L.icon}</i><span><b><em>${n}</em> ${esc(p.name)}</b><small>${p.km != null ? 'км ' + C.fmt(p.km) : L.name}${p.must ? ' · заправка' : ''}</small></span></li>`; }).join('')}</ol>` : ''}</li>`;
+    }).join('');
+    return `<aside id="route-rail" class="route-rail ${ui.listOpen ? 'open' : ''}" aria-label="Список точек маршрута"><div class="rr-h"><div><h3>Точки маршрута</h3><small class="muted">${n} мест по порядку · ${st.length} этапов</small></div><button class="ib" data-act="list-close" aria-label="Скрыть список">✕</button></div>
+      ${here ? `<div class="rr-here">📍 км ${C.fmt(here.km)} · ${(state.stages.find(x => x.id === here.stage) || {}).name || ''}</div>` : ''}
+      <ol class="rr-ol">${rows}</ol></aside>`;
+  }
+  function scrollRail() {
+    const rail = $('#route-rail'); if (!rail) return;
+    const el = rail.querySelector('.rr-pts li.sel') || rail.querySelector('.rr-st.sel') || rail.querySelector('.rr-st.on');
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  function showPoiOnMap(p) {
+    if (!p) return; ui.poi = p.id; ui.stage = poiStage(p); mapSelKey = selKey();
+    if (ui.tab !== 'route') { go('route'); setTimeout(() => showPoiOnMap(p), 80); return; }
+    if (map) { const b = map.getBounds && map.getBounds(); const vis = b && b.contains && b.contains([p.lat, p.lng]);
+      if (!vis && map.getZoom() < 10) map.setView([p.lat, p.lng], 11, { animate: true });
+      else if (!vis) map.panTo([p.lat, p.lng], { animate: true });
+      openMapInfo(p); applyTheme(); const row = document.querySelector(`.rr-pts li[data-id="${p.id}"]`); if (row) { $$('.rr-pts li.sel').forEach(x => x.classList.remove('sel')); row.classList.add('sel'); row.scrollIntoView({ block: 'nearest' }); } }
+    else render();
+  }
   function vRoute() {
     const st = stagesSorted(), rk = routeKm(); const sel = ui.stage && state.stages.find(s => s.id === ui.stage);
     const timeline = st.map((s, i) => `<button class="tl ${s.done ? 'done' : ''} ${sel && sel.id === s.id ? 'sel' : ''} ${rk.next && rk.next.id === s.id ? 'next' : ''} ${geoFresh() && ui.geo.stage === s.id ? 'here' : ''}" data-act="sel-stage" data-id="${s.id}" style="--tc:${D.THEMES[s.theme].accent}"><span class="tl-dot">${s.done ? '✓' : i + 1}</span><span class="tl-n">${esc(s.name)}</span><span class="tl-k">${i ? C.fmt(s.km) + ' км' : 'старт'}</span></button>`).join('');
     const g = geoFresh() ? ui.geo : null;
-    return `<section class="card map-card"><div class="card-h"><h3>Карта маршрута</h3><div class="h-btns"><button id="follow-b" class="btn sm ghost ${ui.follow ? 'on' : ''}" data-act="follow" title="Следить за мной">🧭 Следить</button><div class="seg-ctl"><button class="${ui.mapMode === 'map' ? 'on' : ''}" data-map="map">Карта</button><button class="${ui.mapMode === 'scheme' ? 'on' : ''}" data-map="scheme">Схема</button></div></div></div>
+    return `<section class="card map-card"><div class="card-h"><h3>Карта маршрута</h3><div class="h-btns"><button class="btn sm ghost ${ui.listOpen ? 'on' : ''}" data-act="list-toggle" title="Полный список точек по порядку">☰ Список</button><button id="follow-b" class="btn sm ghost ${ui.follow ? 'on' : ''}" data-act="follow" title="Следить за мной">🧭 Следить</button><div class="seg-ctl"><button class="${ui.mapMode === 'map' ? 'on' : ''}" data-map="map">Карта</button><button class="${ui.mapMode === 'scheme' ? 'on' : ''}" data-map="scheme">Схема</button></div></div></div>
       ${layerChips()}
-      <div id="map-wrap" class="map-wrap ${ui.mapMode}"><div id="map" class="map ${ui.mapMode}">${ui.mapMode === 'scheme' || !window.L ? schemeSVG() : ''}</div>${ui.mapMode === 'map' && window.L ? '<button class="map-fs" data-act="map-fs" title="Карта на весь экран" aria-label="Карта на весь экран">⛶</button><div id="map-info" class="map-info" hidden></div>' : ''}</div>
+      <div class="map-layout ${ui.listOpen ? 'list-on' : 'list-off'}" id="map-layout">${routeListHTML()}
+      <div id="map-wrap" class="map-wrap ${ui.mapMode}"><div id="map" class="map ${ui.mapMode}">${ui.mapMode === 'scheme' || !window.L ? schemeSVG() : ''}</div>${ui.mapMode === 'map' && window.L ? '<button class="map-fs" data-act="map-fs" title="Карта на весь экран" aria-label="Карта на весь экран">⛶</button><button class="map-list-b" data-act="list-toggle" title="Список точек" aria-label="Список точек">☰</button><div id="map-info" class="map-info" hidden></div>' : ''}</div></div>
       ${ui.pickPoi ? `<div class="pick-hint">👆 Коснитесь карты, чтобы поставить место <button class="btn sm ghost" data-act="pick-cancel">Отмена</button></div>` : `<div class="muted small map-hint">Долгое нажатие (или правый клик) на карте — добавить своё место. Числа в кружках — сгруппированные точки, приблизьте карту.</div>`}
       ${g ? `<div class="geo-line">📍 ${esc((state.stages.find(s => s.id === g.stage) || {}).name || '')} · км ${C.fmt(g.km)}${g.off > 3 ? ` · ${C.fmt(g.off)} км от трассы` : ''} · точность ±${C.fmt(g.acc)} м · ${new Date(g.ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}${nextFuelText(g.km)}</div>` : ''}
       <div class="route-prog"><div class="bar-track"><div class="bar-fill" style="width:${rk.total ? rk.done / rk.total * 100 : 0}%"></div></div><div class="hb-row small"><span>Пройдено ${C.fmt(rk.done)} км</span><span>всего ≈${C.fmt(rk.total)} км</span></div></div>
@@ -611,7 +669,7 @@
     if (ui.mapMode !== 'map' || !window.L) { if (map) destroyMap(); return; }
     const ph = $('#map-wrap');
     if (map && mapWrap && ph && ph !== mapWrap) { // перерисовка вкладки: возвращаем ту же карту (зум и положение сохраняются)
-      ph.replaceWith(mapWrap); map.invalidateSize(false); drawStages(); drawPois(); drawSpends(); drawTrack(); drawGeo(); applyMapFocus(false); refreshMapInfo(); return; }
+      ph.replaceWith(mapWrap); map.invalidateSize(false); drawStages(); drawPois(); drawSpends(); drawTrack(); drawGeo(); applyMapFocus(false); refreshMapInfo(); setTimeout(scrollRail, 80); return; }
     const el = $('#map'); destroyMap(); tileErr = 0; tileOk = 0; mapWrap = ph; mapSelKey = null;
     map = L.map(el, { zoomControl: true, attributionControl: true, tap: true, wheelPxPerZoomLevel: 90, zoomSnap: 0.5, bounceAtZoomLimits: false });
     map.on('moveend zoomend', () => { if (map) ui.mapView = { c: map.getCenter(), z: map.getZoom() }; });
@@ -637,16 +695,36 @@
     map.on('dragstart', () => { if (ui.follow) { stopFollow(); toast('Слежение выключено — вы сдвинули карту'); } });
     map.on('click', () => { if (!ui.pickPoi) closeMapInfo(); });
     drawGeo(); applyMapFocus(true); refreshMapInfo();
-    setTimeout(() => map && map.invalidateSize(), 60);
+    setTimeout(() => { map && map.invalidateSize(); scrollRail(); }, 60);
   }
   // ---------- карточка точки поверх карты (тап по маркеру) ----------
   let infoId = null;
-  function openMapInfo(p) { const box = mapWrap && $('#map-info', mapWrap); if (!box) return; infoId = p.id;
-    box.innerHTML = `<button class="mi-x" data-act="map-info-x" aria-label="Закрыть">✕</button>${poiHTML(p, true)}`; box.hidden = false; box.scrollTop = 0; requestAnimationFrame(() => box.classList.add('on'));
+  const infoBox = () => $('#map-info');
+  function openMapInfo(p) { let box = infoBox(); if (!box && mapWrap) { box = document.createElement('div'); box.id = 'map-info'; box.className = 'map-info'; mapWrap.appendChild(box); } if (!box) return; infoId = p.id;
+    const wide = window.innerWidth >= 700 || !!(mapWrap && mapWrap.classList.contains('fs'));
+    box.classList.toggle('panel', wide); box.classList.toggle('sheet', !wide); box.classList.remove('drag', 'exp');
+    box.style.maxHeight = ''; box.style.height = '';
+    box.innerHTML = `<div class="mi-grab" aria-hidden="true"></div><button class="mi-x" data-act="map-info-x" aria-label="Закрыть">✕</button>${mapInfoHTML(p)}`;
+    const host = (!wide && !(mapWrap && mapWrap.classList.contains('fs'))) ? document.body : (mapWrap || document.body);
+    if (box.parentNode !== host) host.appendChild(box);
+    box.hidden = false; box.scrollTop = 0; requestAnimationFrame(() => box.classList.add('on'));
     if (YCON) YCON.fix(box); YS.soft();
-    // сдвинуть карту, чтобы точка не пряталась под карточкой
-    try { const h = box.offsetHeight, H = map.getSize().y, pt = map.latLngToContainerPoint([p.lat, p.lng]); if (pt.y > H - h - 30) map.panBy([0, pt.y - (H - h) / 2 + 20], { animate: true }); } catch (e) { } }
-  function closeMapInfo() { const box = mapWrap && $('#map-info', mapWrap); infoId = null; if (!box) return; box.classList.remove('on'); box.hidden = true; box.innerHTML = ''; }
+    if (!wide) initSheetDrag(box);
+  }
+  function initSheetDrag(box) {
+    const grab = $('.mi-grab', box); if (!grab) return;
+    let y0 = 0, h0 = 0, on = false;
+    const setH = (h) => { const H = window.innerHeight; box.style.maxHeight = Math.max(160, Math.min(H * 0.92, h)) + 'px'; };
+    const start = (e) => { on = true; y0 = e.clientY; h0 = box.offsetHeight; box.classList.add('drag'); try { grab.setPointerCapture(e.pointerId); } catch (err) { } };
+    const move = (e) => { if (!on) return; setH(h0 - (e.clientY - y0)); e.preventDefault(); };
+    const end = () => { if (!on) return; on = false; box.classList.remove('drag'); const h = box.offsetHeight, H = window.innerHeight;
+      if (h < H * 0.22) { closeMapInfo(); ui.poi = null; mapSelKey = selKey(); }
+      else if (h < H * 0.58) { box.classList.remove('exp'); setH(H * 0.48); }
+      else { box.classList.add('exp'); setH(H * 0.88); } };
+    grab.addEventListener('pointerdown', start); grab.addEventListener('pointermove', move);
+    grab.addEventListener('pointerup', end); grab.addEventListener('pointercancel', end);
+  }
+  function closeMapInfo() { const box = infoBox(); infoId = null; if (!box) return; box.classList.remove('on'); box.hidden = true; box.innerHTML = ''; box.style.maxHeight = ''; if (mapWrap && box.parentNode !== mapWrap) mapWrap.appendChild(box); }
   function refreshMapInfo() { if (!infoId) return; const p = poiById(infoId); if (p) openMapInfo(p); else closeMapInfo(); }
   // ---------- карта на весь экран ----------
   const mapFsOn = () => !!(mapWrap && mapWrap.classList.contains('fs'));
@@ -747,7 +825,8 @@
       <div class="grid two tight"><label class="fld">Общий бюджет, ₽<input inputmode="numeric" data-set="budget" value="${C.fmt(s.budget)}"></label><label class="fld">Комиссия банка за валюту, %<input inputmode="decimal" data-set="fxFee" value="${String(s.fxFee == null ? 2 : s.fxFee).replace('.', ',')}"></label></div>
       <div class="rates">${[['JPY', '100 ¥', 100], ['USD', '1 $', 1], ['EUR', '1 €', 1], ['CNY', '1 元', 1]].map(([k, l, m]) => `<label class="fld">${l} =<input inputmode="decimal" data-rate="${k}" data-mul="${m}" value="${(R[k] * m).toFixed(2).replace('.', ',')}"><span class="suf">₽</span></label>`).join('')}</div>
       <p class="muted small">Курсы можно менять вручную. Курс фиксируется в каждой записи в момент ввода.</p>
-      <div class="btns"><button class="btn sm" data-act="rates-cbr">Обновить по ЦБ РФ</button><button class="btn sm ghost" data-act="recalc">Пересчитать все записи по текущим курсам</button></div></div></section>
+      <p class="muted small" id="rates-st">Курс ЦБ: ${cache.ratesAt ? 'обновлён ' + ago(cache.ratesAt) : 'ещё не обновляли с сайта ЦБ (можно ввести вручную)'}.</p>
+      <div class="btns"><button class="btn go" data-act="rates-cbr">💱 Обновить курс ЦБ</button><button class="btn sm ghost" data-act="recalc">Пересчитать записи по курсу</button></div></div></section>
       <section class="card" id="sync"><div class="card-h"><h3>☁️ Облако, трек и доступ для близких</h3><span class="pill ${syncClass()}">${syncLabel()}</span></div>
       <div class="seg-ctl wide"><button class="${sync.provider === 'textdb' ? 'on' : ''}" data-prov="textdb">Без регистрации</button><button class="${sync.provider === 'supabase' ? 'on' : ''}" data-prov="supabase">Свой Supabase</button></div>
       ${sync.provider === 'textdb' ? (tripP() ? `<div class="trip-box ${viewMode() ? 'view' : ''}"><div><small class="muted">${viewMode() ? 'Вы смотрите чужую поездку (только чтение)' : 'Поездка подключена · полный доступ'}</small><code>${esc(sync.trip.slice(0, 14))}…${esc(sync.trip.slice(-6))}</code><small class="muted">${sync.bytes ? 'в облаке ≈' + Math.round(sync.bytes / 1024) + ' КБ (зашифровано)' : ''}</small></div>
@@ -764,6 +843,8 @@
       <div class="grid two tight"><label class="fld">Имя устройства (видно в дневнике)<input data-sync="device" value="${esc(sync.device)}"></label>
       <div><label class="sw-row"><input type="checkbox" data-sync-auto ${sync.auto ? 'checked' : ''}> <span>Синхронизировать автоматически</span></label>
       <label class="sw-row"><input type="checkbox" data-sync-track ${sync.track ? 'checked' : ''} ${viewMode() ? 'disabled' : ''}> <span>Записывать трек (точка каждый ≈1 км), пока приложение открыто</span></label></div></div>
+      <div class="btns sync-acts"><button class="btn go" data-act="sync-now">☁️ Синхронизировать сейчас</button>${tripP() && tripP().mode === 'write' ? '<button class="btn" data-act="sync-now">⬆ Отправить на сервер</button>' : ''}<button class="btn sm ghost" data-act="update-pack">📦 Обновить данные маршрута</button><button class="btn sm ghost" data-act="rates-cbr">💱 Курс ЦБ</button></div>
+      <p class="muted small">${syncOn() ? 'Последняя синхронизация: ' + ago(sync.last) + '.' : 'Облако не подключено — данные только на этом устройстве.'} Курс ЦБ: ${cache.ratesAt ? ago(cache.ratesAt) : 'не обновляли'}. Справочник: ${cache.packAt ? ago(cache.packAt) : 'встроенный'}.</p>
       <p class="muted small">Трек пишется только при открытом приложении (браузер не даёт GPS в фоне). Кнопка «📍 Я здесь» — ручная отметка с заметкой. Точек сейчас: ${live(state.track).length}. ${sync.provider === 'textdb' ? 'Важно: кто знает код (даже «для просмотра»), технически может и перезаписать данные — делитесь только с близкими. Хранилище бесплатное и без гарантий — делайте экспорт JSON.' : ''}</p></section>
       <section class="grid two"><div class="card" id="content"><h3>🖼️ Фото и офлайн</h3>
       <p class="muted small">Приложение лёгкое: фото мест (${PK.points.filter(p => p.ph && p.ph.length).length} точек, ${PK.points.reduce((a, p) => a + (p.ph || []).length, 0)} фото + ${Object.keys(PK.extra || {}).length} точек из видео) подгружаются из интернета при открытии и запоминаются. Перед глухими участками скачайте их заранее.</p>
@@ -776,8 +857,12 @@
       <section class="grid two"><div class="card"><h3>Файлы и резервные копии</h3><p class="muted small">JSON — полная копия для другого телефона или подруги (при импорте можно <b>объединить</b>, ничего не потеряется). CSV — для Excel.</p>
       <div class="btns"><button class="btn" data-act="export-json">⬇ Экспорт JSON</button><button class="btn ghost" data-act="export-csv">⬇ CSV для Excel</button><button class="btn ghost" data-act="import">⬆ Импорт…</button></div>
       <input type="file" id="file-in" accept=".json,application/json" hidden></div>
-      <div class="card"><h3>Данные</h3><div class="btns"><button class="btn ghost" data-act="demo">🧪 Загрузить демо-данные</button><button class="btn danger" data-act="clear">🗑 Очистить всё</button></div>
-      <p class="muted small">Демо-данные помечены и удаляются отдельной кнопкой. «Очистить» удаляет ваши записи на этом устройстве (и при синхронизации — у всех).</p>
+      <div class="card" id="data-reset"><h3>Данные</h3>
+      <p class="muted small">Справочник мест: ${cache.packAt ? 'обновлён ' + ago(cache.packAt) : 'встроен в приложение'}${PK.built ? ' (сборка ' + esc(PK.built) + ')' : ''}.</p>
+      <div class="btns"><button class="btn" data-act="update-pack">📦 Обновить данные маршрута</button><button class="btn ghost" data-act="demo">🧪 Загрузить демо-данные</button><button class="btn ghost" data-act="clear">🗑 Очистить траты</button></div>
+      <p class="muted small">«Очистить траты» удаляет расходы, заправки и ТО на этом устройстве (при синхронизации — и в облаке).</p>
+      <div class="reset-box"><h4>Полный сброс</h4><p class="muted small">Стирает на этом устройстве всё: записи, трек, настройки, кэш фото и служебные данные. Облако не трогается, пока вы сами не отметите это.</p>
+      <button class="btn danger" data-act="reset-all">Сбросить всё</button></div>
       <p class="muted small">Карта: © OpenStreetMap contributors (запасная подложка — Esri). Маршрут по дорогам: OSRM. Курсы: ЦБ РФ через cbr-xml-daily.ru.</p></div></section>
       ${creditsHTML()}`;
   }
@@ -800,7 +885,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
 
   // ---------- шторка-форма ----------
   function sheet(title, body, onSubmit, opts = {}) {
-    const el = $('#sheet'); el.innerHTML = `<div class="sheet-bg" data-close></div><form class="sheet-p" novalidate><div class="sheet-grab"></div><div class="sheet-h"><h3>${title}</h3><button type="button" class="x" data-close aria-label="Закрыть">✕</button></div><div class="sheet-b">${body}</div><div class="sheet-f">${opts.del ? '<button type="button" class="btn danger ghost" data-del>Удалить</button>' : ''}<span class="sp"></span><button type="button" class="btn ghost" data-close>Отмена</button><button type="submit" class="btn">${opts.ok || 'Сохранить'}</button></div></form>`;
+    const el = $('#sheet'); el.innerHTML = `<div class="sheet-bg" data-close></div><form class="sheet-p" novalidate><div class="sheet-grab"></div><div class="sheet-h"><h3>${title}</h3><button type="button" class="x" data-close aria-label="Закрыть">✕</button></div><div class="sheet-b">${body}</div><div class="sheet-f">${opts.del ? '<button type="button" class="btn danger ghost" data-del>Удалить</button>' : ''}<span class="sp"></span><button type="button" class="btn ghost" data-close>Отмена</button>${opts.hideOk ? '' : `<button type="submit" class="btn ${opts.danger ? 'danger' : 'go'}">${opts.ok || 'Сохранить'}</button>`}</div></form>`;
     el.classList.add('open'); document.body.classList.add('noscroll');
     const form = $('form', el);
     form.addEventListener('submit', (e) => { e.preventDefault(); const fd = Object.fromEntries(new FormData(form).entries()); $$('input[type=checkbox]', form).forEach(c => fd[c.name] = c.checked); if (onSubmit(fd, form) !== false) closeSheet(); });
@@ -1115,7 +1200,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       'hide-poi': () => { const p = poiById(id); if (!p) return; const o = state.pois.find(x => x.id === id) || { id, ref: true }; o.deleted = true; upsert('pois', o); persist(); if (map) map.closePopup(); ui.poi = null; render(); toast(`«${p.name}» скрыто`, () => { o.deleted = false; touch(o); persist(); render(); }); },
       'layer': () => toggleLayer(id), 'layers-all': setAllLayers, 'gps': () => locate(false), 'follow': () => locate(true),
       'cf': () => { ui.cf = ui.cf === id ? null : id; render(); }, 'cf-clear': () => { ui.cf = null; render(); }, 'cf-open': () => { ui.filter = ui.cf || 'all'; go('expenses'); },
-      'sel-poi': () => { if (e.target.closest('a,.link,.vis-b')) return; const p = poiById(id); if (!p) return; ui.poi = ui.poi === id ? null : id; ui.stage = poiStage(p); if (ui.poi && !layerOn(p.layer)) { cache.layers[p.layer] = true; } if (ui.tab !== 'route') go('route'); else render(); },
+      'sel-poi': () => { if (e.target.closest('a,.link,.vis-b')) return; const p = poiById(id); if (!p) return; if (ui.poi === id && infoId === id) { closeMapInfo(); ui.poi = null; mapSelKey = selKey(); return; } if (ui.tab === 'route' && map) showPoiOnMap(p); else { ui.poi = id; ui.stage = poiStage(p); if (!layerOn(p.layer)) { cache.layers = cache.layers || {}; cache.layers[p.layer] = true; } go('route'); } },
       'visit-poi': () => { e.stopPropagation(); const p = poiById(id); if (!p) return; const o = state.pois.find(x => x.id === id) || { id, ref: true }; o.visited = !p.visited; upsert('pois', o);
         if (o.visited) { diaryAdd({ kind: 'visit', ref: id, name: p.name, lat: p.lat, lng: p.lng, stage: poiStage(p) }); YS.pin(); } else live(state.diary).filter(d => d.kind === 'visit' && d.ref === id).forEach(d => { d.deleted = true; touch(d); });
         persist(); if (map) map.closePopup(); render(); toast(o.visited ? '✓ Были здесь — записано в дневник' : 'Отметка снята'); },
@@ -1134,6 +1219,19 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       'trip-leave': () => { if (!confirm(viewMode() ? 'Выйти из просмотра? Вернутся ваши данные на этом устройстве.' : 'Отключить облако? Данные останутся на телефоне; код поездки сохраните, чтобы подключиться снова.')) return; leaveTrip(); },
       'share-view': () => shareTrip(true), 'share-full': () => shareTrip(false),
       'map-fs': () => mapFs(!mapFsOn()), 'map-info-x': () => { closeMapInfo(); ui.poi = null; mapSelKey = selKey(); },
+      'list-toggle': () => { ui.listOpen = !ui.listOpen; const lay = $('#map-layout'), rail = $('#route-rail');
+        if (lay) lay.classList.toggle('list-on', ui.listOpen), lay.classList.toggle('list-off', !ui.listOpen);
+        if (rail) rail.classList.toggle('open', ui.listOpen);
+        const b = $('[data-act=list-toggle].btn'); if (b) b.classList.toggle('on', ui.listOpen);
+        if (ui.listOpen) setTimeout(scrollRail, 80);
+        [40, 200, 400].forEach(t => setTimeout(() => map && map.invalidateSize(false), t)); },
+      'list-close': () => { ui.listOpen = false; const lay = $('#map-layout'), rail = $('#route-rail'); if (lay) { lay.classList.remove('list-on'); lay.classList.add('list-off'); } if (rail) rail.classList.remove('open'); [40, 200].forEach(t => setTimeout(() => map && map.invalidateSize(false), t)); },
+      'list-poi': () => { const p = poiById(id); if (p) showPoiOnMap(p); },
+      'goto-cloud': () => { closeSheet(); go('settings'); setTimeout(() => { const el = $('#sync'); el && el.scrollIntoView({ behavior: 'smooth' }); }, 80); },
+      'quick-sync': () => quickSheet(),
+      'update-pack': () => updatePack(true),
+      'reset-all': () => resetAllForm(),
+      'reset-run': () => {},
       'install': doInstall, 'inst-hide': () => { localStorage.setItem('yaris-inst-hide', '1'); const b = $('#inst'); if (b) b.remove(); },
       'share-app': () => { const u = (YCON && YCON.SITE) || location.href.split('#')[0]; if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) navigator.share({ title: 'Yaris Cross — путешествие', url: u }).catch(() => { }); else navigator.clipboard.writeText(u).then(() => toast('Ссылка скопирована'), () => prompt('Ссылка на приложение:', u)); },
       'sound-toggle': () => { const on = YS.toggle(); toast(on ? '🔊 Звуки включены' : '🔇 Звуки выключены'); renderSoundBtn(); },
@@ -1150,7 +1248,7 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       'sync-now': () => syncNow(true), 'gen-code': () => { sync.code = 'yaris-' + uid() + uid().slice(0, 6); saveSync(); render(); },
       'share-code': () => { const txt = `Yaris Trip — синхронизация\nURL: ${sync.url}\nKey: ${sync.key}\nКод поездки: ${sync.code}`; if (navigator.share) navigator.share({ text: txt }).catch(() => { }); else navigator.clipboard.writeText(txt).then(() => toast('Скопировано — отправьте подруге')); },
       'copy-sql': () => navigator.clipboard.writeText(SQL).then(() => toast('SQL скопирован')),
-      'rates-cbr': async () => { try { const r = await fetch('https://www.cbr-xml-daily.ru/daily_json.js'); const j = await r.json(); ['JPY', 'USD', 'EUR', 'CNY'].forEach(k => { const v = j.Valute[k]; if (v) state.settings.rates[k] = v.Value / v.Nominal; }); touch(state.settings); commit('Курсы ЦБ на ' + new Date(j.Date).toLocaleDateString('ru-RU')); } catch (err) { toast('Не удалось загрузить курсы — введите вручную'); } },
+      'rates-cbr': () => updateRates(true),
       'recalc': () => { if (!confirm('Пересчитать рубли во всех валютных записях по текущим курсам?')) return; live(state.expenses).forEach(x => { if (x.cur !== 'RUB') { x.rate = rate(x.cur); x.rub = Math.round(x.amount * x.rate * 100) / 100; touch(x); } }); commit('Пересчитано'); }
     };
     if (acts[a]) acts[a]();
@@ -1217,6 +1315,62 @@ create policy "yaris update" on yaris_sync for update using (true);`;
       <p class="muted small">Или скачать один файл и открывать его без сайта:</p>
       <div class="btns"><a class="btn sm" href="${esc(f('yaris-tracker.html'))}" download="yaris-tracker.html">⬇ Лёгкий файл (≈0,9 МБ)</a><a class="btn sm ghost" href="${esc(f('yaris-tracker-offline-full.html'))}" download="yaris-tracker-offline-full.html">⬇ Полный офлайн (≈8 МБ)</a></div>
       <p class="muted small">Данные хранятся в том браузере/приложении, где вы их вводите. Чтобы перенести — облако или экспорт JSON.</p></div>`;
+  }
+  async function updateRates(manual) {
+    if (!navigator.onLine) { if (manual) toast('Нет интернета — курс не обновлён'); return; }
+    try { const r = await fetch('https://www.cbr-xml-daily.ru/daily_json.js'); const j = await r.json();
+      ['JPY', 'USD', 'EUR', 'CNY'].forEach(k => { const v = j.Valute[k]; if (v) state.settings.rates[k] = v.Value / v.Nominal; });
+      cache.ratesAt = now(); cache.ratesDate = j.Date; try { localStorage.setItem(CKEY, JSON.stringify(cache)); } catch (e) { }
+      touch(state.settings); YS.ok(); commit('Курсы ЦБ на ' + new Date(j.Date).toLocaleDateString('ru-RU')); renderHero(); }
+    catch (err) { if (manual) toast('Не удалось загрузить курсы — введите вручную'); }
+  }
+  async function updatePack(manual) {
+    if (!YCON || !YCON.remotePack) { if (manual) toast('Обновление справочника недоступно'); return; }
+    if (!navigator.onLine) { if (manual) toast('Нет интернета'); return; }
+    if (manual) toast('Проверяю обновления справочника…');
+    try { const j = await YCON.remotePack(true);
+      if (!j) { if (manual) toast('Справочник мест актуален'); return; }
+      const newer = (j.built || '') > (PK.built || '');
+      if (!newer && manual && !confirm('На сервере та же сборка (' + (j.built || 'без даты') + '). Заменить всё равно?')) return;
+      YCON.applyPack(j); cache.packAt = now(); cache.packBuilt = j.built; try { localStorage.setItem(CKEY, JSON.stringify(cache)); } catch (e) { }
+      poiCache = null; scCache = {}; YS.ok(); commit('Справочник мест обновлён' + (j.built ? ' (' + j.built + ')' : '')); if (map) { drawPois(); refreshMapInfo(); } }
+    catch (err) { if (manual) toast('Не удалось обновить справочник'); }
+  }
+  function quickSheet() {
+    const cloud = syncOn(), write = cloud && tripP() && tripP().mode === 'write';
+    sheet('Обновление и сервер', `
+      <div class="qsync">
+        <div class="qsync-r"><div><b>💱 Курс валют ЦБ РФ</b><small>${cache.ratesAt ? 'Обновлён ' + ago(cache.ratesAt) : 'Ещё не запрашивали'}${state.settings.rates.JPY ? ' · 100 ¥ = ' + (state.settings.rates.JPY * 100).toFixed(2).replace('.', ',') + ' ₽' : ''}</small></div><button type="button" class="btn go sm" data-act="rates-cbr">Обновить курс</button></div>
+        <div class="qsync-r"><div><b>☁️ Облако</b><small>${cloud ? (syncing ? 'Идёт обмен…' : 'Последний обмен: ' + ago(sync.last)) + (sync.error ? ' · ошибка: ' + esc(sync.error) : '') : 'Не подключено — создайте поездку в настройках'}</small></div>
+          ${cloud ? `<div class="btns">${write ? '<button type="button" class="btn sm" data-act="sync-now">⬆ Отправить на сервер</button>' : ''}<button type="button" class="btn sm go" data-act="sync-now">☁️ Синхронизировать сейчас</button></div>` : '<button type="button" class="btn sm" data-act="goto-cloud">Открыть настройки облака</button>'}</div>
+        <div class="qsync-r"><div><b>📦 Данные маршрута</b><small>Места, описания и факты этапов. ${cache.packAt ? 'Обновлены ' + ago(cache.packAt) : 'Сейчас встроена сборка ' + esc(PK.built || 'v4')}</small></div><button type="button" class="btn sm" data-act="update-pack">Обновить данные</button></div>
+      </div>`, () => true, { noFocus: true, hideOk: true });
+  }
+  function resetAllForm() {
+    const cloud = syncOn() && tripP() && tripP().mode === 'write';
+    sheet('Сбросить всё', `
+      <p>Будут стёрты <b>все данные на этом устройстве</b>: траты, заправки, трек, дневник, настройки, кэш фото и служебные записи. Это нельзя отменить.</p>
+      <div class="btns"><button type="button" class="btn" data-act="export-json">⬇ Сначала сохранить копию JSON</button></div>
+      ${cloud ? '<label class="sw-row"><input type="checkbox" name="cloud"> <span>Также удалить данные этой поездки <b>в облаке</b></span></label><p class="muted small">По умолчанию облако не трогаем — на другом телефоне записи останутся.</p>' : '<p class="muted small">Облако не подключено с правом записи — сброс только на этом устройстве.</p>'}
+      <label class="fld"><span>Чтобы подтвердить, введите слово <b>СБРОС</b> заглавными буквами</span><input name="phrase" autocomplete="off" placeholder="СБРОС"></label>
+    `, (fd) => { if ((fd.phrase || '').trim() !== 'СБРОС') { toast('Введите слово СБРОС заглавными буквами'); return false; }
+      if (!confirm('Точно сбросить всё на этом устройстве? Окно закроется и приложение перезапустится.')) return false;
+      doReset({ cloud: !!fd.cloud }); return false; }, { noFocus: true, ok: 'Сбросить всё', danger: true });
+  }
+  async function doReset(opts) {
+    toast('Сбрасываю…');
+    try {
+      if (opts && opts.cloud && tripP() && tripP().mode === 'write') {
+        const empty = { schema: 3, settings: { id: 'settings', budget: 2000000, rates: {}, updatedAt: now() }, expenses: [], fuel: [], service: [], stages: [], pois: [], categories: [], reminders: [], track: [], diary: [] };
+        try { await YCLOUD.put(sync.trip, { v: 1, ts: now(), device: sync.device, state: empty }); } catch (e) { toast('Облако не очистилось: ' + e.message + '. Сбрасываю только устройство.'); }
+      }
+      if (YCON && YCON.clear) await YCON.clear();
+      if (typeof caches !== 'undefined') { const ks = await caches.keys(); await Promise.all(ks.filter(k => /^yaris-/.test(k)).map(k => caches.delete(k))); }
+      if (typeof indexedDB !== 'undefined' && indexedDB.databases) { const dbs = await indexedDB.databases(); await Promise.all((dbs || []).map(d => d && d.name ? new Promise(res => { const r = indexedDB.deleteDatabase(d.name); r.onsuccess = r.onerror = r.onblocked = () => res(); }) : null)); }
+      Object.keys(localStorage).filter(k => /^yaris/.test(k)).forEach(k => localStorage.removeItem(k));
+      sessionStorage.clear();
+    } catch (e) { Object.keys(localStorage).filter(k => /^yaris/.test(k)).forEach(k => localStorage.removeItem(k)); }
+    location.hash = '#overview'; location.reload();
   }
   function renderSoundBtn() { const b = $('[data-act=sound-toggle]'); if (b) { b.textContent = YS.muted ? '🔇' : '🔊'; b.title = YS.muted ? 'Звуки выключены' : 'Звуки включены'; } }
   let helloDone = false; function helloOnce() { if (helloDone) return; helloDone = true; if (!sessionStorage.getItem('yaris-hello')) { sessionStorage.setItem('yaris-hello', 1); YS.hello(); } }
